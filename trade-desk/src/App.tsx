@@ -366,7 +366,7 @@ function App() {
         <div className="login-card-top">
           <a className="back-main-link" href="https://kkinternational.com.pk/"><ArrowLeft size={15} /> Go to Main Page</a>
         </div>
-        <div className="brand-mark"><img className="brand-logo" src="/resources/kk-globe-logo.png" alt="K.K International logo" /></div>
+        <div className="brand-mark"><img className="brand-logo" src="https://kkinternational.com.pk/assets/kk-globe-logo.png" alt="K.K International logo" /></div>
         <p className="eyebrow">K.K INTERNATIONAL</p>
         <h1>International trade, managed clearly.</h1>
         <p className="muted">A secure workspace for our team and a dedicated service portal for customers.</p>
@@ -386,7 +386,7 @@ function App() {
 
   if (role === 'customer') return (
     <div className="customer-shell">
-      <header className="customer-topbar"><div className="brand"><div className="brand-mark"><img className="brand-logo" src="/resources/kk-globe-logo.png" alt="K.K International logo" /></div><div><b>K.K. INTERNATIONAL</b><small>CUSTOMER PORTAL</small></div></div><div className="top-user"><span>{user.name || user.email}</span><button className="secondary" onClick={signOut}><LogOut size={15}/> Sign out</button></div></header>
+      <header className="customer-topbar"><div className="brand"><div className="brand-mark"><img className="brand-logo" src="https://kkinternational.com.pk/assets/kk-globe-logo.png" alt="K.K International logo" /></div><div><b>K.K. INTERNATIONAL</b><small>CUSTOMER PORTAL</small></div></div><div className="top-user"><span>{user.name || user.email}</span><button className="secondary" onClick={signOut}><LogOut size={15}/> Sign out</button></div></header>
       <main className="customer-content">
         <div className="page-heading"><div><p className="eyebrow">CUSTOMER SERVICES</p><h1>Welcome to your trade portal</h1><p className="muted">Send a product inquiry and follow your quotation or response here.</p></div></div>
         {error && <div className="alert">{error}</div>}{notice && <div className="notice">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
@@ -413,7 +413,7 @@ function App() {
   return (
     <div className="shell">
       <aside className={'sidebar ' + (mobileNav ? 'open' : '')}>
-        <div className="brand"><div className="brand-mark"><img className="brand-logo" src="/resources/kk-globe-logo.png" alt="K.K International logo" /></div><div><b>K.K. INTERNATIONAL</b><small>INTERNAL TRADE DESK</small></div><button className="icon-btn close-nav" onClick={() => setMobileNav(false)}><X/></button></div>
+        <div className="brand"><div className="brand-mark"><img className="brand-logo" src="https://kkinternational.com.pk/assets/kk-globe-logo.png" alt="K.K International logo" /></div><div><b>K.K. INTERNATIONAL</b><small>INTERNAL TRADE DESK</small></div><button className="icon-btn close-nav" onClick={() => setMobileNav(false)}><X/></button></div>
         <div className="workspace-label">STAFF WORKSPACE</div>
         <nav>{modules.map(item => { const Icon = item.icon; return <button key={item.key} className={'nav-item ' + (section === item.key ? 'active' : '')} onClick={() => {setSection(item.key);setSearch('');setMobileNav(false);}}><Icon size={18}/><span>{item.label}</span></button>; })}{(role === 'owner' || role === 'staff') && <button className={'nav-item ' + (section === 'email' ? 'active' : '')} onClick={() => {setSection('email');loadEmails();setMobileNav(false);}}><Globe2 size={18}/><span>Email Centre</span></button>}{role === 'owner' && <button className={'nav-item ' + (section === 'staff' ? 'active' : '')} onClick={() => {setSection('staff');setMobileNav(false);}}><Users size={18}/><span>Staff access</span></button>}</nav>
         <div className="sidebar-bottom"><div className="secure-note"><CheckCircle2 size={16}/><span>{role === 'owner' ? 'Owner administrator' : 'Authorized staff account'}</span></div><button className="nav-item" onClick={signOut}><LogOut size={18}/>Sign out</button></div>
