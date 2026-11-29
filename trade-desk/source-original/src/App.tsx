@@ -1,0 +1,533 @@
+import { useEffect, useMemo, useState } from 'react';
+import { auth, api } from '@appdeploy/client';
+import {
+  Anchor, Archive, ArrowDownToLine, ArrowLeft, ArrowUpRight, BarChart3, Boxes, Building2,
+  BrainCircuit, Calculator, CheckCircle2, CircleDollarSign, FileText, Globe2, LayoutDashboard,
+  LogOut, Mail, Menu, Package, Plus, Reply, Search, Send, Ship, ShoppingCart, Sparkles, Trash2, Truck, Users, Wallet, X
+} from 'lucide-react';
+
+const OWNER_EMAIL = 'kmbajwa1972@gmail.com';
+const modules = [
+  { key: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+  { key: 'suppliers', label: 'Suppliers', icon: Building2 },
+  { key: 'buyers', label: 'Buyers', icon: Users },
+  { key: 'products', label: 'Products', icon: Package },
+  { key: 'orders', label: 'Purchase orders', icon: ShoppingCart },
+  { key: 'shipments', label: 'Shipments', icon: Ship },
+  { key: 'payments', label: 'Payments', icon: Wallet },
+  { key: 'inquiries', label: 'Customer inquiries', icon: FileText },
+  { key: 'calculator', label: 'Cost calculator', icon: Calculator },
+];
+const emptyForm = { name: '', country: '', contact: '', email: '', category: '', sku: '', quantity: '', unit: 'MT', currency: 'USD', amount: '', status: 'Pending', reference: '', origin: '', destination: '', date: '', notes: '' };
+const labels = { suppliers: 'Supplier', buyers: 'Buyer', products: 'Product', orders: 'Purchase order', shipments: 'Shipment', payments: 'Payment' };
+const money = (n, currency = 'USD') => new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(n || 0));
+
+function App() {
+  const [user, setUser] = useState(undefined);
+  const [role, setRole] = useState('');
+  const [entryMode, setEntryMode] = useState('choice');
+  const [section, setSection] = useState('dashboard');
+  const [records, setRecords] = useState({});
+  const [inquiries, setInquiries] = useState([]);
+  const [staff, setStaff] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [search, setSearch] = useState('');
+  const [modal, setModal] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [mobileNav, setMobileNav] = useState(false);
+  const [staffEmail, setStaffEmail] = useState('');
+  const [inquiryDraft, setInquiryDraft] = useState({ customerName: '', company: '', product: '', quantity: '', destination: '', message: '' });
+  const [quoteDrafts, setQuoteDrafts] = useState({});
+  const [aiBusy, setAiBusy] = useState('');
+  const [calc, setCalc] = useState({ purchase: '1000', purchaseCurrency: 'USD', purchaseRate: '1', freight: '250', freightCurrency: 'USD', freightRate: '1', insurance: '25', insuranceCurrency: 'USD', insuranceRate: '1', duty: '100', dutyCurrency: 'USD', dutyRate: '1', port: '75', portCurrency: 'USD', portRate: '1', transport: '50', transportCurrency: 'USD', transportRate: '1', quantity: '10', sale: '1800', saleCurrency: 'USD', saleRate: '1' });
+  const [reportingCurrency, setReportingCurrency] = useState('USD');
+  const currencies = ['USD', 'PKR', 'EUR', 'GBP', 'CNY', 'MYR', 'AED', 'SAR', 'TRY'];
+  const [gmailStatus, setGmailStatus] = useState(null);
+  const [gmailBusy, setGmailBusy] = useState(false);
+
+  const [emailMessages, setEmailMessages] = useState([]);
+  const [emailSelected, setEmailSelected] = useState(null);
+  const [emailDraft, setEmailDraft] = useState({ to: '', subject: '', body: '' });
+  const [emailCompose, setEmailCompose] = useState(false);
+  const [emailQuery, setEmailQuery] = useState('in:inbox');
+  const [emailLoading, setEmailLoading] = useState(false);
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailInquiryOpen, setEmailInquiryOpen] = useState(false);
+  const [emailInquiryDraft, setEmailInquiryDraft] = useState({ company: '', product: '', quantity: '', destination: '' });
+
+  const [dashboardRange, setDashboardRange] = useState('90');
+  const [dashboardCurrency, setDashboardCurrency] = useState('USD');
+
+  useEffect(() => {
+    auth.getUser().then(async current => {
+      setUser(current);
+      if (current) {
+        try {
+          const response = await api.get('/api/session');
+          setRole(response.data.role);
+        } catch (e) {
+          setError(e?.response?.data?.error || e.message || 'Could not verify account access.');
+          setRole('denied');
+        }
+      }
+    }).catch(e => { setUser(null); setError(e.message || 'Sign-in could not be restored.'); });
+  }, []);
+
+  const loadStaffData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const keys = ['suppliers', 'buyers', 'products', 'orders', 'shipments', 'payments'];
+      const results = await Promise.all(keys.map(async key => [key, (await api.get('/api/records/' + key)).data.items || []]));
+      setRecords(Object.fromEntries(results));
+      const inquiryResult = await api.get('/api/inquiries');
+      setInquiries(inquiryResult.data.items || []);
+      if (role === 'owner') {
+        const staffResult = await api.get('/api/staff');
+        setStaff(staffResult.data.items || []);
+      }
+    } catch (e) {
+      setError(e?.response?.data?.error || e.message || 'Could not load the trade desk.');
+    } finally { setLoading(false); }
+  };
+  const loadCustomerData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await api.get('/api/my-inquiries');
+      setInquiries(response.data.items || []);
+    } catch (e) {
+      setError(e?.response?.data?.error || e.message || 'Could not load your portal.');
+    } finally { setLoading(false); }
+  };
+  useEffect(() => {
+    if (role === 'owner' || role === 'staff') loadStaffData();
+    if (role === 'customer') loadCustomerData();
+    if (role === 'owner') refreshGmailStatus();
+  }, [role]);
+
+  const refreshGmailStatus = async () => {
+    setGmailBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await api.get('/api/email/google/status');
+      setGmailStatus(response.data);
+      setNotice(response.data.connected ? 'Gmail connection is active.' : response.data.configured ? 'Google credentials are ready. Gmail is not connected yet.' : 'Google Gmail setup needs attention.');
+    } catch (e) {
+      const message = e?.response?.data?.error || e.message || 'Could not check Gmail connection.';
+      setGmailStatus({ configured: false, connected: false, error: message });
+      setError('Gmail status check failed: ' + message);
+    } finally {
+      setGmailBusy(false);
+    }
+  };
+
+  const loadEmails = async (query = emailQuery) => {
+    setEmailLoading(true); setError('');
+    try {
+      const response = await api.get('/api/email/messages?maxResults=20&q=' + encodeURIComponent(query));
+      setEmailMessages(response.data.messages || []);
+      setEmailSelected(null);
+    } catch (e) { setError(e?.response?.data?.error || e.message || 'Could not load Gmail messages.'); }
+    finally { setEmailLoading(false); }
+  };
+  const openEmail = async id => {
+    setEmailLoading(true); setError('');
+    try {
+      const response = await api.get('/api/email/messages/' + encodeURIComponent(id));
+      setEmailSelected(response.data);
+      if (response.data.unread) {
+        await api.post('/api/email/messages/' + encodeURIComponent(id) + '/action', { action: 'read' });
+        setEmailMessages(old => old.map(item => item.id === id ? { ...item, unread: false } : item));
+      }
+    } catch (e) { setError(e?.response?.data?.error || e.message || 'Could not open this email.'); }
+    finally { setEmailLoading(false); }
+  };
+  const sendEmail = async e => {
+    e.preventDefault(); setEmailSending(true); setError('');
+    try {
+      await api.post('/api/email/send', { ...emailDraft, ...(emailSelected && emailCompose ? { threadId: emailSelected.threadId, inReplyTo: emailSelected.messageId, references: [emailSelected.references, emailSelected.messageId].filter(Boolean).join(' ') } : {}) });
+      setNotice('Email sent successfully through Gmail.');
+      setEmailCompose(false); setEmailDraft({ to: '', subject: '', body: '' }); setEmailSelected(null);
+      await loadEmails('in:sent');
+    } catch (e) { setError(e?.response?.data?.error || e.message || 'Email could not be sent.'); }
+    finally { setEmailSending(false); }
+  };
+  const replyToEmail = () => {
+    if (!emailSelected) return;
+    const address = (emailSelected.from.match(/<([^>]+)>/) || [null, emailSelected.from])[1] || '';
+    setEmailDraft({ to: address, subject: emailSelected.subject.startsWith('Re:') ? emailSelected.subject : 'Re: ' + emailSelected.subject, body: '\\n\\n--- Original message ---\\n' + emailSelected.body });
+    setEmailCompose(true);
+  };
+  const emailAction = async action => {
+    if (!emailSelected) return;
+    setEmailLoading(true); setError('');
+    try {
+      await api.post('/api/email/messages/' + encodeURIComponent(emailSelected.id) + '/action', { action });
+      setNotice(action === 'trash' ? 'Email moved to Gmail Trash. It is not permanently deleted.' : 'Email updated.');
+      setEmailSelected(null); await loadEmails(emailQuery);
+    } catch (e) { setError(e?.response?.data?.error || e.message || 'Email action failed.'); }
+    finally { setEmailLoading(false); }
+  };
+
+  const startEmailInquiry = () => {
+    if (!emailSelected || (emailSelected.labels || []).includes('SENT')) return;
+    const senderName = emailSelected.from.replace(/<[^>]+>/, '').replace(/\"/g, '').trim();
+    setEmailInquiryDraft({ company: senderName, product: '', quantity: '', destination: '' });
+    setEmailInquiryOpen(true);
+    setError('');
+  };
+  const convertEmailToInquiry = async e => {
+    e.preventDefault();
+    if (!emailSelected) return;
+    setEmailSending(true);
+    setError('');
+    try {
+      const response = await api.post('/api/email/messages/' + encodeURIComponent(emailSelected.id) + '/convert', emailInquiryDraft);
+      setNotice(response.data.alreadyConverted ? 'This email was already converted to a customer inquiry.' : 'Email converted to a new customer inquiry.');
+      setEmailInquiryOpen(false);
+      await loadStaffData();
+    } catch (e) {
+      setError(e?.response?.data?.error || e.message || 'Email could not be converted to an inquiry.');
+    } finally { setEmailSending(false); }
+  };
+
+  const connectGmail = async () => {
+    setGmailBusy(true); setError('');
+    try {
+      const response = await api.get('/api/email/google/start');
+      const authorizationUrl = response.data.authorizationUrl;
+      if (!authorizationUrl || !authorizationUrl.startsWith('https://accounts.google.com/')) throw new Error('Google authorization link was not returned.');
+      window.location.assign(authorizationUrl);
+    } catch (e) {
+      setError(e?.response?.data?.error || e.message || 'Could not start Google authorization.');
+      setGmailBusy(false);
+    }
+  };
+
+  const all = Object.values(records).flat();
+  const dashboardRecords = useMemo(() => {
+    const cutoff = dashboardRange === 'all' ? null : new Date(Date.now() - Number(dashboardRange) * 86400000);
+    const grouped = Object.fromEntries(Object.entries(records).map(([kind, items]) => [kind, (items || []).filter(record => {
+      if (!cutoff) return true;
+      const rawDate = record.createdAt || record.date;
+      if (!rawDate) return true;
+      const parsed = new Date(rawDate);
+      return Number.isNaN(parsed.getTime()) || parsed >= cutoff;
+    })]));
+    const safeGrouped = {
+      suppliers: [],
+      buyers: [],
+      products: [],
+      orders: [],
+      shipments: [],
+      payments: [],
+      ...grouped,
+    };
+    return { ...safeGrouped, all: Object.entries(grouped).flatMap(([kind, items]) => items.map(record => ({ ...record, recordType: kind }))) };
+  }, [records, dashboardRange]);
+  const dashboardInquiries = (inquiries || []).filter(item => dashboardRange === 'all' || !item.createdAt || new Date(item.createdAt) >= new Date(Date.now() - Number(dashboardRange) * 86400000));
+  const dashboardTrend = useMemo(() => Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(); date.setDate(1); date.setMonth(date.getMonth() - (5 - index));
+    const next = new Date(date.getFullYear(), date.getMonth() + 1, 1);
+    const count = dashboardRecords.all.filter(record => { const rawDate = record.createdAt || record.date; if (!rawDate) return false; const parsed = new Date(rawDate); return !Number.isNaN(parsed.getTime()) && parsed >= date && parsed < next; }).length;
+    return { label: date.toLocaleDateString('en', { month: 'short' }), count };
+  }), [dashboardRecords]);
+  const dashboardTrendMax = Math.max(1, ...dashboardTrend.map(item => item.count));
+  const dashboardCountries = useMemo(() => {
+    const counts = {};
+    dashboardRecords.all.forEach(record => { const country = String(record.country || record.destination || record.origin || '').trim(); if (country) counts[country] = (counts[country] || 0) + 1; });
+    return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  }, [dashboardRecords]);
+  const dashboardCountryMax = Math.max(1, ...dashboardCountries.map(item => item[1]));
+  const filtered = useMemo(() => (records[section] || []).filter(r => JSON.stringify(r).toLowerCase().includes(search.toLowerCase())), [records, section, search]);
+  const updateForm = (key, value) => setForm(old => ({ ...old, [key]: value }));
+  const signIn = async mode => {
+    setEntryMode(mode);
+    setError('');
+    try { await auth.signInWithRedirect(); }
+    catch (e) { setError(e.message || 'Unable to start sign-in. Please retry.'); }
+  };
+  const signOut = async () => { await auth.signOut(); setUser(null); setRole(''); setEntryMode('choice'); setInquiries([]); setRecords({}); };
+  const saveRecord = async e => {
+    e.preventDefault(); setLoading(true); setError('');
+    try {
+      await api.post('/api/records/' + section, { ...form, amount: Number(form.amount || 0), quantity: Number(form.quantity || 0), createdAt: new Date().toISOString() });
+      setModal(false); setForm(emptyForm); await loadStaffData(); setNotice('Record saved successfully.');
+    } catch (e) { setError(e?.response?.data?.error || e.message || 'Could not save record.'); }
+    finally { setLoading(false); }
+  };
+  const removeRecord = async (kind, id) => {
+    if (!window.confirm('Delete this record permanently?')) return;
+    try { await api.delete('/api/records/' + kind + '/' + id); await loadStaffData(); }
+    catch (e) { setError(e?.response?.data?.error || 'Could not delete record.'); }
+  };
+  const exportCsv = () => {
+    const rows = records[section] || [];
+    const cols = ['name','country','contact','email','category','sku','quantity','unit','currency','amount','status','reference','origin','destination','date','notes'];
+    const csv = [cols.join(','), ...rows.map(r => cols.map(k => '"' + String(r[k] ?? '').replaceAll('"', '""') + '"').join(','))].join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a'); a.href = url; a.download = section + '.csv'; a.click(); URL.revokeObjectURL(url);
+  };
+  const submitInquiry = async e => {
+    e.preventDefault(); setLoading(true); setError('');
+    try {
+      await api.post('/api/inquiries', inquiryDraft);
+      setInquiryDraft({ customerName: '', company: '', product: '', quantity: '', destination: '', message: '' });
+      await loadCustomerData(); setNotice('Your inquiry has been sent to K.K International.');
+    } catch (e) { setError(e?.response?.data?.error || e.message || 'Could not submit inquiry.'); }
+    finally { setLoading(false); }
+  };
+  const addStaff = async e => {
+    e.preventDefault(); setLoading(true); setError('');
+    try { await api.post('/api/staff', { email: staffEmail }); setStaffEmail(''); await loadStaffData(); setNotice('Staff access has been enabled.'); }
+    catch (e) { setError(e?.response?.data?.error || e.message || 'Could not add staff member.'); }
+    finally { setLoading(false); }
+  };
+  const removeStaff = async id => {
+    if (!window.confirm('Remove this staff member’s access?')) return;
+    try { await api.delete('/api/staff/' + id); await loadStaffData(); }
+    catch (e) { setError(e?.response?.data?.error || e.message || 'Could not remove staff access.'); }
+  };
+  const saveQuote = async inquiry => {
+    const draft = quoteDrafts[inquiry.id] || {};
+    try {
+      await api.put('/api/inquiries/' + inquiry.id, { status: draft.status || 'Under Review', quotation: draft.quotation ?? inquiry.quotation ?? '', currency: draft.currency || inquiry.currency || 'USD', response: draft.response ?? inquiry.response ?? '' });
+      await loadStaffData(); setNotice('Inquiry response updated for the customer.');
+    } catch (e) { setError(e?.response?.data?.error || e.message || 'Could not update inquiry.'); }
+  };
+  const deleteInquiry = async inquiry => {
+    const confirmed = window.confirm('Delete this customer inquiry permanently from the Trade Desk? The original Gmail email, if any, will not be deleted.');
+    if (!confirmed) return;
+    setError('');
+    try {
+      await api.delete('/api/inquiries/' + encodeURIComponent(inquiry.id));
+      setQuoteDrafts(old => {
+        const next = { ...old };
+        delete next[inquiry.id];
+        return next;
+      });
+      await loadStaffData();
+      setNotice('Customer inquiry deleted from the Trade Desk. Any original Gmail email remains unchanged.');
+    } catch (e) {
+      setError(e?.response?.data?.error || e.message || 'Could not delete inquiry.');
+    }
+  };
+  const updateQuote = (id, key, value) => setQuoteDrafts(old => ({ ...old, [id]: { ...(old[id] || {}), [key]: value } }));
+  const runInquiryAssistant = async (inquiry, task) => {
+    const busyKey = inquiry.id + ':' + task;
+    setAiBusy(busyKey); setError('');
+    try {
+      const result = await api.post('/api/ai/assist', { task, inquiryId: inquiry.id });
+      if (task === 'quote') {
+        setQuoteDrafts(old => ({ ...old, [inquiry.id]: { ...(old[inquiry.id] || {}), response: result.data.draftText, status: old[inquiry.id]?.status || 'Under Review' } }));
+        setNotice('AI quotation draft prepared. Review the wording and enter a verified price before sending it to the customer.');
+      } else {
+        await loadStaffData();
+        setNotice('AI inquiry summary and priority saved. Please review the suggested next step.');
+      }
+    } catch (e) {
+      setError(e?.response?.data?.error || e.message || 'The AI assistant could not complete this task. Please retry.');
+    } finally { setAiBusy(''); }
+  };
+  const costKeys = ['purchase', 'freight', 'insurance', 'duty', 'port', 'transport'];
+  const convertedAmount = key => {
+    const amount = Number(calc[key] || 0);
+    const currency = calc[key + 'Currency'] || reportingCurrency;
+    const rate = Number(calc[key + 'Rate'] || 0);
+    return currency === reportingCurrency ? amount : amount * rate;
+  };
+  const missingRates = [...costKeys, 'sale'].filter(key => calc[key + 'Currency'] !== reportingCurrency && !(Number(calc[key + 'Rate']) > 0));
+  const cost = costKeys.reduce((sum, key) => sum + convertedAmount(key), 0);
+  const saleValue = convertedAmount('sale');
+  const unitCost = cost / Math.max(1, Number(calc.quantity || 1));
+  const profit = saleValue - cost;
+  const margin = saleValue > 0 ? (profit / saleValue) * 100 : 0;
+  const updateCalc = (key, value) => setCalc(old => ({ ...old, [key]: value }));
+
+  if (user === undefined) return <div className="loading-screen">Preparing your secure workspace…</div>;
+  if (!user) return (
+    <div className="login-screen">
+      <div className="login-card">
+        <div className="login-card-top">
+          <a className="back-main-link" href="https://kkinternational.com.pk/"><ArrowLeft size={15} /> Go to Main Page</a>
+        </div>
+        <div className="brand-mark"><img className="brand-logo" src="/resources/kk-globe-logo.png" alt="K.K International logo" /></div>
+        <p className="eyebrow">K.K INTERNATIONAL</p>
+        <h1>International trade, managed clearly.</h1>
+        <p className="muted">A secure workspace for our team and a dedicated service portal for customers.</p>
+        <div className="entry-choice">
+          <button className={'entry-option ' + (entryMode === 'customer' ? 'selected' : '')} onClick={() => signIn('customer')}><Users size={20}/><span><b>Customer Portal</b><small>Submit inquiries and view quotations</small></span><ArrowUpRight size={16}/></button>
+          <button className={'entry-option ' + (entryMode === 'staff' ? 'selected' : '')} onClick={() => signIn('staff')}><Building2 size={20}/><span><b>Staff Trade Desk</b><small>Owner and approved staff access</small></span><ArrowUpRight size={16}/></button>
+        </div>
+        {error && <p className="error">{error}</p>}
+        <small>Sign in securely with your email or supported identity provider. Staff access is granted only by the owner.</small>
+      </div>
+    </div>
+  );
+  if (role === 'denied') return <div className="login-screen"><div className="login-card"><h1>Access could not be verified</h1><p className="muted">{error || 'Please try again.'}</p><button className="primary full" onClick={signOut}>Sign out</button></div></div>;
+  if (!role) return <div className="loading-screen">Checking your account permissions…</div>;
+
+  if (role === 'customer') return (
+    <div className="customer-shell">
+      <header className="customer-topbar"><div className="brand"><div className="brand-mark"><img className="brand-logo" src="/resources/kk-globe-logo.png" alt="K.K International logo" /></div><div><b>K.K. INTERNATIONAL</b><small>CUSTOMER PORTAL</small></div></div><div className="top-user"><span>{user.name || user.email}</span><button className="secondary" onClick={signOut}><LogOut size={15}/> Sign out</button></div></header>
+      <main className="customer-content">
+        <div className="page-heading"><div><p className="eyebrow">CUSTOMER SERVICES</p><h1>Welcome to your trade portal</h1><p className="muted">Send a product inquiry and follow your quotation or response here.</p></div></div>
+        {error && <div className="alert">{error}</div>}{notice && <div className="notice">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
+        <div className="customer-grid">
+          <section className="panel"><div className="panel-head"><div><h2>Request a quotation</h2><p className="muted">Tell us what you need. Our team will review your request.</p></div></div>
+            <form onSubmit={submitInquiry} className="stack-form">
+              <label>Your name<input value={inquiryDraft.customerName} onChange={e => setInquiryDraft({...inquiryDraft, customerName:e.target.value})} placeholder={user.name || 'Contact name'}/></label>
+              <label>Company<input value={inquiryDraft.company} onChange={e => setInquiryDraft({...inquiryDraft, company:e.target.value})} placeholder="Company name"/></label>
+              <label>Product / service needed<input required value={inquiryDraft.product} onChange={e => setInquiryDraft({...inquiryDraft, product:e.target.value})} placeholder="e.g. Textile yarn, rice, machinery"/></label>
+              <div className="form-grid"><label>Quantity / specification<input value={inquiryDraft.quantity} onChange={e => setInquiryDraft({...inquiryDraft, quantity:e.target.value})} placeholder="e.g. 1 x 20ft container"/></label><label>Destination country<input value={inquiryDraft.destination} onChange={e => setInquiryDraft({...inquiryDraft, destination:e.target.value})} placeholder="Country"/></label></div>
+              <label>Additional details<textarea rows="4" value={inquiryDraft.message} onChange={e => setInquiryDraft({...inquiryDraft, message:e.target.value})} placeholder="Specifications, target price, delivery requirements…"/></label>
+              <button className="primary" disabled={loading}><Plus size={16}/> {loading ? 'Sending…' : 'Submit inquiry'}</button>
+            </form>
+          </section>
+          <section className="panel"><div className="panel-head"><div><h2>My inquiries</h2><p className="muted">Your requests and quotation updates</p></div><button className="secondary" onClick={loadCustomerData}>Refresh</button></div>
+            {loading ? <div className="empty-state">Loading…</div> : inquiries.length ? <div className="inquiry-list">{inquiries.slice().reverse().map(item => <article className="inquiry-card" key={item.id}><div className="inquiry-title"><b>{item.product}</b><span className="status">{item.status || 'New'}</span></div><p className="muted">{item.company || item.customerName || 'Customer'} · {item.quantity || 'Quantity not specified'} · {item.destination || 'Destination not specified'}</p><small>Submitted {new Date(item.createdAt).toLocaleDateString()}</small>{item.quotation ? <div className="quote-box"><small>Quotation from K.K International</small><b>{money(item.quotation, item.currency || 'USD')}</b>{item.response && <p>{item.response}</p>}</div> : <p className="muted">Our team will review your inquiry and update this page.</p>}</article>)}</div> : <div className="empty-state"><div className="empty-icon"><FileText size={22}/></div><b>No inquiries yet</b><p>Submit a quotation request and it will appear here.</p></div>}
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+
+  const active = modules.find(m => m.key === section);
+  return (
+    <div className="shell">
+      <aside className={'sidebar ' + (mobileNav ? 'open' : '')}>
+        <div className="brand"><div className="brand-mark"><img className="brand-logo" src="/resources/kk-globe-logo.png" alt="K.K International logo" /></div><div><b>K.K. INTERNATIONAL</b><small>INTERNAL TRADE DESK</small></div><button className="icon-btn close-nav" onClick={() => setMobileNav(false)}><X/></button></div>
+        <div className="workspace-label">STAFF WORKSPACE</div>
+        <nav>{modules.map(item => { const Icon = item.icon; return <button key={item.key} className={'nav-item ' + (section === item.key ? 'active' : '')} onClick={() => {setSection(item.key);setSearch('');setMobileNav(false);}}><Icon size={18}/><span>{item.label}</span></button>; })}{(role === 'owner' || role === 'staff') && <button className={'nav-item ' + (section === 'email' ? 'active' : '')} onClick={() => {setSection('email');loadEmails();setMobileNav(false);}}><Globe2 size={18}/><span>Email Centre</span></button>}{role === 'owner' && <button className={'nav-item ' + (section === 'staff' ? 'active' : '')} onClick={() => {setSection('staff');setMobileNav(false);}}><Users size={18}/><span>Staff access</span></button>}</nav>
+        <div className="sidebar-bottom"><div className="secure-note"><CheckCircle2 size={16}/><span>{role === 'owner' ? 'Owner administrator' : 'Authorized staff account'}</span></div><button className="nav-item" onClick={signOut}><LogOut size={18}/>Sign out</button></div>
+      </aside>
+      {mobileNav && <div className="scrim" onClick={() => setMobileNav(false)}/>}
+      <main className="main">
+        <header className="topbar"><button className="icon-btn mobile-menu" onClick={() => setMobileNav(true)}><Menu/></button><div className="crumb">Trade Desk <span>/</span> {section === 'staff' ? 'Staff access' : section === 'email' ? 'Email Centre' : active?.label}</div><div className="top-user"><span className="avatar">{(user.name || user.email || 'K').slice(0,1).toUpperCase()}</span><span>{user.name || user.email}</span></div></header>
+        <div className="content">
+          {error && <div className="alert">{error}<button onClick={() => setError('')}><X size={15}/></button></div>}{notice && <div className="notice">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
+          {section === 'email' ? <>
+            <div className="page-heading"><div><p className="eyebrow">WORLDWIDE BUSINESS COMMUNICATIONS</p><h1>Email Centre</h1><p className="muted">Manage business correspondence through your connected Gmail account.</p></div>{role === 'owner' && <button className="secondary" onClick={refreshGmailStatus} disabled={gmailBusy}>{gmailBusy ? 'Checking Gmail…' : 'Refresh status'}</button>}</div>
+            {role === 'owner' && <section className="panel email-connect-panel">
+              <div className="email-connect-icon"><Globe2 size={25}/></div>
+              <div className="email-connect-copy"><p className="eyebrow">GOOGLE WORKSPACE CONNECTION</p><h2>Connect business Gmail</h2><p className="muted">Authorize <b>kkimpakistan@gmail.com</b> to let the Trade Desk access business messages and send replies. Google will ask you to review and approve the requested permissions.</p>
+                {gmailStatus ? <div className="email-status-line"><span className={'status ' + (gmailStatus.connected ? 'paid' : '')}>{gmailStatus.connected ? 'Gmail connected' : gmailStatus.configured ? 'Ready to connect' : 'Setup needs attention'}</span>{gmailStatus.error && <small>{gmailStatus.error}</small>}</div> : <p className="muted">Checking connection status…</p>}
+                {gmailStatus?.connected ? <p className="email-success">Gmail is connected securely. Your inbox and sending workspace are available below.</p> : <button className="primary" onClick={connectGmail} disabled={gmailBusy || !gmailStatus?.configured}><Globe2 size={16}/>{gmailBusy ? 'Opening Google…' : 'Connect Gmail with Google'}</button>}
+                {!gmailStatus?.configured && gmailStatus && <p className="email-help">The Google credentials are not currently available to this app. Please contact the app owner to check configuration.</p>}
+                <p className="email-help">Connection account: kkimpakistan@gmail.com · Sender display name: K.K International</p>
+              </div>
+            </section>}
+
+            <div className="page-heading"><div><p className="eyebrow">WORLDWIDE BUSINESS COMMUNICATIONS</p><h1>Email Centre</h1><p className="muted">Read, compose and reply using your connected K.K International Gmail account.</p></div><button className="secondary" onClick={() => loadEmails()} disabled={emailLoading}>{emailLoading ? 'Refreshing…' : 'Refresh inbox'}</button></div>
+            <section className="panel email-workspace">
+              <div className="email-toolbar">
+                <div className="email-tabs">
+                  {['in:inbox','in:sent','is:starred','in:anywhere'].map((query, index) => <button key={query} className={emailQuery === query ? 'selected' : ''} onClick={() => { setEmailQuery(query); loadEmails(query); }}>{['Inbox','Sent','Starred','All mail'][index]}</button>)}
+                </div>
+                <button className="primary" onClick={() => { setEmailSelected(null); setEmailDraft({to:'',subject:'',body:''}); setEmailCompose(true); }}> <Plus size={15}/> Compose</button>
+              </div>
+              {emailCompose ? <form className="email-compose" onSubmit={sendEmail}>
+                <div className="email-compose-head"><h2>{emailSelected ? 'Reply to message' : 'New email'}</h2><button type="button" className="secondary" onClick={() => setEmailCompose(false)}>Close</button></div>
+                <label>To<input type="email" required value={emailDraft.to} onChange={e=>setEmailDraft(old=>({...old,to:e.target.value}))} placeholder="recipient@example.com"/></label>
+                <label>Subject<input required value={emailDraft.subject} onChange={e=>setEmailDraft(old=>({...old,subject:e.target.value}))}/></label>
+                <label>Message<textarea required rows="8" value={emailDraft.body} onChange={e=>setEmailDraft(old=>({...old,body:e.target.value}))} placeholder="Write your business email…"/></label>
+                <button className="primary" disabled={emailSending}>{emailSending ? 'Sending…' : <><Send size={15}/> Send email</>}</button>
+              </form> : <div className="email-layout">
+                <div className="email-list">
+                  {emailLoading ? <div className="empty-state">Loading Gmail messages…</div> : emailMessages.length ? emailMessages.map(item=><button key={item.id} className={'email-row ' + (emailSelected?.id === item.id ? 'active' : '') + (item.unread ? ' unread' : '')} onClick={() => openEmail(item.id)}>
+                    <span className="email-row-top"><b>{item.from || 'Unknown sender'}</b><small>{item.date ? new Date(item.date).toLocaleDateString() : ''}</small></span>
+                    <strong>{item.subject}</strong><span>{item.snippet}</span>
+                    {item.important && <small className="email-important">Important</small>}
+                  </button>) : <div className="empty-state"><b>No messages found</b><p>Try refreshing or selecting another mailbox.</p></div>}
+                </div>
+                <div className="email-reading">
+                  {emailSelected ? <>
+                    <div className="email-reading-head"><div><h2>{emailSelected.subject}</h2><p className="muted">From: {emailSelected.from}</p><p className="muted">To: {emailSelected.to} · {emailSelected.date}</p></div><button className="secondary" onClick={replyToEmail}><Reply size={14}/> Reply</button></div>
+                    <div className="email-body">{emailSelected.body || emailSelected.snippet || 'This message has no plain-text body.'}</div>
+                    {!emailInquiryOpen && !(emailSelected.labels || []).includes('SENT') && <div className="email-actions"><button className="primary" onClick={startEmailInquiry}><FileText size={14}/> Convert to Customer Inquiry</button></div>}
+                    {emailInquiryOpen && <form className="email-compose" onSubmit={convertEmailToInquiry}>
+                      <div className="email-compose-head"><h2>Convert email to customer inquiry</h2><button type="button" className="secondary" onClick={() => setEmailInquiryOpen(false)}>Cancel</button></div>
+                      <p className="email-help">Sender, subject, original message and email date will be saved automatically from Gmail.</p>
+                      <label>Customer / company<input value={emailInquiryDraft.company} onChange={e => setEmailInquiryDraft(old => ({ ...old, company: e.target.value }))} placeholder="Customer or company name" /></label>
+                      <label>Product or service<input required value={emailInquiryDraft.product} onChange={e => setEmailInquiryDraft(old => ({ ...old, product: e.target.value }))} placeholder="Enter the requested product" /></label>
+                      <label>Quantity<input value={emailInquiryDraft.quantity} onChange={e => setEmailInquiryDraft(old => ({ ...old, quantity: e.target.value }))} placeholder="As stated by the sender" /></label>
+                      <label>Destination<input value={emailInquiryDraft.destination} onChange={e => setEmailInquiryDraft(old => ({ ...old, destination: e.target.value }))} placeholder="Country / destination, if known" /></label>
+                      <button className="primary" disabled={emailSending}>{emailSending ? 'Converting…' : 'Confirm and create inquiry'}</button>
+                    </form>}
+                    <div className="email-actions">
+                      <button className="secondary" onClick={() => emailAction(emailSelected.important ? 'unimportant' : 'important')}>{emailSelected.important ? 'Remove importance' : 'Mark important'}</button>
+                      <button className="secondary" onClick={() => emailAction('archive')}><Archive size={14}/> Archive</button>
+                      <button className="secondary" onClick={() => emailAction('trash')}><Trash2 size={14}/> Move to trash</button>
+                    </div>
+                  </> : <div className="empty-state"><Mail size={24}/><b>Select an email</b><p>Choose a message from your Gmail inbox to read or reply.</p></div>}
+                </div>
+              </div>}
+            </section>
+
+          </> : section === 'dashboard' ? <>
+            <div className="page-heading dashboard-heading"><div><p className="eyebrow">OWNER & MANAGEMENT WORKSPACE</p><h1>Business command centre</h1><p className="muted">A live summary of the records already maintained in your Trade Desk.</p></div><div className="dashboard-controls"><select aria-label="Dashboard date range" value={dashboardRange} onChange={e=>setDashboardRange(e.target.value)}><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option><option value="all">All records</option></select><button className="secondary" onClick={loadStaffData}>Refresh data</button></div></div>
+            <div className="stat-grid"><Stat icon={Building2} label="Suppliers" value={(records.suppliers||[]).length} hint="Registered partners"/><Stat icon={Users} label="Buyers" value={(records.buyers||[]).length} hint="Customer records"/><Stat icon={Package} label="Products" value={(records.products||[]).length} hint="Product catalogue"/><Stat icon={Ship} label="Active shipments" value={dashboardRecords.shipments.filter(x => !['Delivered','Completed','Cancelled'].includes(String(x.status||''))).length} hint="Planned or in transit"/></div>
+            <div className="stat-grid management-stats"><Stat icon={ShoppingCart} label="Purchase orders" value={dashboardRecords.orders.length} hint="Selected date range"/><Stat icon={Wallet} label="Payment records" value={dashboardRecords.payments.length} hint="Selected date range"/><Stat icon={FileText} label="Open inquiries" value={dashboardInquiries.filter(x=>!['Quoted','Closed'].includes(String(x.status||''))).length} hint="Awaiting action"/><Stat icon={CircleDollarSign} label="Payment value" value={money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)} hint={'Recorded in '+dashboardCurrency}/></div>
+            <div className="dashboard-grid advanced-grid"><section className="panel"><div className="panel-head"><div><h2>Trade activity trend</h2><p className="muted">Records added in each of the last six months</p></div></div><div className="trend-chart">{dashboardTrend.map(item=><div className="trend-column" key={item.label}><b>{item.count}</b><div className="trend-track"><span style={{height:(item.count?Math.max(8,item.count/dashboardTrendMax*100):0)+'%'}}/></div><small>{item.label}</small></div>)}</div><div className="chart-legend">Record count only — not sales revenue</div></section><section className="panel"><div className="panel-head"><div><h2>Operational status</h2><p className="muted">Click a line to open its existing module</p></div></div><div className="status-metrics">{[['Orders awaiting action',dashboardRecords.orders.filter(x=>!['Completed','Delivered','Cancelled'].includes(String(x.status||''))).length,'orders'],['Shipments in progress',dashboardRecords.shipments.filter(x=>!['Delivered','Completed','Cancelled'].includes(String(x.status||''))).length,'shipments'],['Payments not marked paid',dashboardRecords.payments.filter(x=>!['Paid','Completed'].includes(String(x.status||''))).length,'payments'],['Inquiries to review',dashboardInquiries.filter(x=>!['Quoted','Closed'].includes(String(x.status||''))).length,'inquiries']].map(([label,value,key])=><button className="status-metric" key={key} onClick={()=>setSection(key)}><span>{label}</span><b>{value}</b><ArrowUpRight size={14}/></button>)}</div></section></div>
+            <div className="dashboard-grid advanced-grid"><section className="panel"><div className="panel-head"><div><h2>Business footprint</h2><p className="muted">Countries in your existing partner and trade records</p></div></div>{dashboardCountries.length?<div className="country-list">{dashboardCountries.slice(0,6).map(([country,count])=><div className="country-row" key={country}><span>{country}</span><div className="country-track"><i style={{width:(count/dashboardCountryMax*100)+'%'}}/></div><b>{count}</b></div>)}</div>:<Empty title="No country data yet" text="Country and route information will appear as records are completed."/>}</section><section className="panel"><div className="panel-head"><div><h2>Financial records</h2><p className="muted">Select a currency; no automatic conversion is applied.</p></div><select aria-label="Financial reporting currency" value={dashboardCurrency} onChange={e=>setDashboardCurrency(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></div><div className="finance-lines"><div><span>Purchase order values</span><b>{money(dashboardRecords.orders.filter(x=>(x.currency||'USD')===dashboardCurrency).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div><div><span>Payment records</span><b>{money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div><div><span>Payments not marked paid</span><b>{money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency&&!['Paid','Completed'].includes(String(x.status||''))).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div></div><p className="footnote light-footnote">Totals reflect entered record amounts only. They are not audited revenue, profit or cash-flow figures.</p></section></div>
+            <div className="dashboard-grid"><section className="panel"><div className="panel-head"><div><h2>Recent trade records</h2><p className="muted">Latest entries in the shared workspace</p></div></div>{all.length ? <div className="activity-list">{all.slice(-7).reverse().map((r,i)=><div className="activity-row" key={r.id||i}><div className="activity-icon"><FileText size={17}/></div><div className="activity-main"><b>{r.name||r.reference||'Business record'}</b><small>{r.kind||'Record'} · {r.country||r.destination||'No location'}</small></div><span className="status">{r.status||'Saved'}</span></div>)}</div> : <Empty title="Your workspace is ready" text="Add suppliers, buyers and products to begin."/ >}</section><section className="panel"><div className="panel-head"><div><h2>Quick actions</h2><p className="muted">Start a common task</p></div></div><div className="quick-actions">{[['suppliers','Add supplier',Building2],['buyers','Add buyer',Users],['orders','New purchase order',ShoppingCart],['shipments','Track shipment',Truck],['inquiries','Review inquiries',FileText],['calculator','Calculate landed cost',Calculator]].map(([key,label,Icon])=><button key={key} onClick={()=>{setSection(key);if(key!=='calculator'&&key!=='inquiries'){setForm(emptyForm);setModal(true);}}}><Icon size={17}/>{label}<ArrowUpRight size={15}/></button>)}</div></section></div>
+            <section className="panel summary-panel"><div><p className="eyebrow">FINANCIAL SNAPSHOT</p><h2>Recorded transaction values</h2><p className="muted">Different currencies are not converted automatically.</p></div><div className="currency-summary"><div><small>USD entries</small><b>{money(all.filter(r=>r.currency==='USD').reduce((s,r)=>s+Number(r.amount||0),0))}</b></div><div><small>PKR entries</small><b>{money(all.filter(r=>r.currency==='PKR').reduce((s,r)=>s+Number(r.amount||0),0),'PKR')}</b></div></div></section>
+          </> : section === 'calculator' ? <>
+            <div className="page-heading"><div><p className="eyebrow">TRADE COSTING</p><h1>Import landed-cost calculator</h1><p className="muted">Estimate the full cost of bringing goods to your warehouse.</p></div></div>
+            <div className="calculator-layout">
+              <section className="panel">
+                <h2>Cost inputs</h2>
+                <p className="muted">Choose a currency for every cost line. Enter the manual exchange rate as reporting-currency units for 1 unit of the selected currency.</p>
+                <label className="reporting-currency">Reporting currency<select value={reportingCurrency} onChange={e=>setReportingCurrency(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
+                <div className="form-grid currency-cost-grid">
+                  {[
+                    ['purchase', 'Goods purchase value'], ['freight', 'International freight'], ['insurance', 'Insurance'],
+                    ['duty', 'Customs duties & taxes'], ['port', 'Port & handling charges'], ['transport', 'Local transportation']
+                  ].map(([key, label]) => <div className="currency-cost-row" key={key}>
+                    <label>{label}<input type="number" min="0" step="0.01" value={calc[key]} onChange={e=>updateCalc(key,e.target.value)}/></label>
+                    <label>Currency<select value={calc[key + 'Currency']} onChange={e=>updateCalc(key + 'Currency',e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
+                    {calc[key + 'Currency'] !== reportingCurrency && <label className="rate-field">Rate: 1 {calc[key + 'Currency']} = {reportingCurrency}<input type="number" min="0" step="0.000001" value={calc[key + 'Rate']} onChange={e=>updateCalc(key + 'Rate',e.target.value)} placeholder="Enter exchange rate"/></label>}
+                  </div>)}
+                  <label>Quantity / units<input type="number" min="0.000001" step="any" value={calc.quantity} onChange={e=>updateCalc('quantity',e.target.value)}/></label>
+                </div>
+                <div className="sale-input-row">
+                  <label>Expected total sale value<input type="number" min="0" step="0.01" value={calc.sale} onChange={e=>updateCalc('sale',e.target.value)}/></label>
+                  <label>Sale currency<select value={calc.saleCurrency} onChange={e=>updateCalc('saleCurrency',e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
+                  {calc.saleCurrency !== reportingCurrency && <label className="rate-field">Rate: 1 {calc.saleCurrency} = {reportingCurrency}<input type="number" min="0" step="0.000001" value={calc.saleRate} onChange={e=>updateCalc('saleRate',e.target.value)} placeholder="Enter exchange rate"/></label>}
+                </div>
+                {missingRates.length > 0 && <p className="rate-warning">Enter a positive exchange rate for: {missingRates.map(k=>k==='sale'?'sale value':k).join(', ')}. Results are estimates until all rates are supplied.</p>}
+                <p className="footnote light-footnote">Exchange rates are entered manually and are not refreshed automatically. Verify each rate and its date before relying on the estimate.</p>
+              </section>
+              <section className="panel result-panel">
+                <div className="result-icon"><Calculator/></div><p className="eyebrow">ESTIMATED RESULTS</p>
+                <h2>{money(cost, reportingCurrency)}</h2><p className="muted">Total landed cost · {reportingCurrency}</p>
+                <div className="result-line"><span>Cost per unit</span><b>{money(unitCost, reportingCurrency)}</b></div>
+                <div className="result-line"><span>Expected sale value</span><b>{money(saleValue, reportingCurrency)}</b></div>
+                <div className="result-line"><span>Gross profit</span><b className={profit>=0?'positive':'negative'}>{money(profit, reportingCurrency)}</b></div>
+                <div className="result-line"><span>Gross margin</span><b>{margin.toFixed(1)}%</b></div>
+                <p className="footnote">{missingRates.length ? 'Some exchange rates are missing. Enter them before using these results.' : 'Estimate only. Confirm duties, taxes, exchange rates and port charges with official sources and your clearing agent.'}</p>
+              </section>
+            </div>
+          </> : section === 'inquiries' ? <>
+            <div className="page-heading"><div><p className="eyebrow">CUSTOMER RELATIONS</p><h1>Customer inquiries</h1><p className="muted">Review requests and send quotation updates to customer accounts.</p></div><button className="secondary" onClick={loadStaffData}>Refresh</button></div>
+            {inquiries.length ? <div className="inquiry-list staff-inquiries">{inquiries.slice().reverse().map(item=><article className="panel inquiry-card" key={item.id}><div className="inquiry-title"><div><b>{item.product}</b><small>{item.company||item.customerName||'Customer'} · {item.customerEmail}</small></div><span className="status">{item.status||'New'}</span></div><p className="muted">Quantity: {item.quantity||'Not specified'} · Destination: {item.destination||'Not specified'}</p>{item.message && <blockquote>{item.message}</blockquote>}{item.aiSummary && <div className="quote-box ai-analysis"><div className="inquiry-title"><small>AI inquiry analysis</small><span className="status">{item.aiPriority || 'Normal'} priority</span></div><p>{item.aiSummary}</p><small>Reason: {item.aiRationale}</small><p><b>Suggested next step:</b> {item.aiNextStep}</p></div>}<div className="form-grid quote-fields"><label>Status<select value={quoteDrafts[item.id]?.status ?? item.status ?? 'New'} onChange={e=>updateQuote(item.id,'status',e.target.value)}>{['New','Under Review','Quoted','In Progress','Closed'].map(s=><option key={s}>{s}</option>)}</select></label><label>Quotation amount<input type="number" min="0" step="0.01" value={quoteDrafts[item.id]?.quotation ?? item.quotation ?? ''} onChange={e=>updateQuote(item.id,'quotation',e.target.value)}/></label><label>Currency<select value={quoteDrafts[item.id]?.currency ?? item.currency ?? 'USD'} onChange={e=>updateQuote(item.id,'currency',e.target.value)}>{['USD','PKR','MYR','EUR','CNY','TRY'].map(c=><option key={c}>{c}</option>)}</select></label><label className="wide">Response / quotation notes<textarea rows="2" value={quoteDrafts[item.id]?.response ?? item.response ?? ''} onChange={e=>updateQuote(item.id,'response',e.target.value)} placeholder="Add quotation details or a message for the customer"/></label></div><div className="ai-actions"><button className="secondary" disabled={!!aiBusy} onClick={()=>runInquiryAssistant(item,'triage')}><BrainCircuit size={15}/>{aiBusy===item.id+':triage'?'Analyzing…':'AI summarize & prioritize'}</button><button className="secondary" disabled={!!aiBusy} onClick={()=>runInquiryAssistant(item,'quote')}><Sparkles size={15}/>{aiBusy===item.id+':quote'?'Drafting…':'AI draft quotation'}</button></div><div className="ai-actions"><button className="primary" onClick={()=>saveQuote(item)}><CheckCircle2 size={16}/> Save customer update</button><button className="delete-btn" onClick={()=>deleteInquiry(item)}><Trash2 size={15}/> Delete inquiry</button></div></article>)}</div> : <div className="panel"><Empty title="No customer inquiries" text="New customer requests will appear here."/></div>}
+          </> : section === 'staff' ? <>
+            <div className="page-heading"><div><p className="eyebrow">ACCESS CONTROL</p><h1>Staff access</h1><p className="muted">Only you can add or remove accounts from the internal workspace.</p></div></div>
+            <section className="panel"><h2>Authorize a staff email</h2><p className="muted">The staff member signs in with this exact email. Access is limited to the internal trade desk.</p><form className="inline-form" onSubmit={addStaff}><input required type="email" value={staffEmail} onChange={e=>setStaffEmail(e.target.value)} placeholder="staff@company.com"/><button className="primary" disabled={loading}><Plus size={16}/> Add staff</button></form><div className="staff-row"><div><b>{OWNER_EMAIL}</b><small>Owner administrator · Full access</small></div><span className="status paid">Owner</span></div>{staff.map(item=><div className="staff-row" key={item.id}><div><b>{item.email}</b><small>Authorized staff · {item.active?'Active':'Inactive'}</small></div><button className="delete-btn" onClick={()=>removeStaff(item.id)}>Remove access</button></div>)}</section>
+          </> : <>
+            <div className="page-heading"><div><p className="eyebrow">TRADE RECORDS</p><h1>{active?.label}</h1><p className="muted">Shared records for authorized K.K International staff.</p></div><button className="primary" onClick={()=>{setForm(emptyForm);setModal(true);}}><Plus size={17}/> Add {labels[section]}</button></div>
+            <section className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Search size={17}/><input placeholder={'Search '+active?.label.toLowerCase()+'…'} value={search} onChange={e=>setSearch(e.target.value)}/></div><button className="secondary" onClick={exportCsv}><ArrowDownToLine size={16}/> Export CSV</button></div>{loading?<div className="empty-state">Loading records…</div>:filtered.length?<div className="table-wrap"><table><thead><tr><th>Name / Reference</th><th>Country / Route</th><th>Category / Details</th><th>Amount</th><th>Status</th><th/></tr></thead><tbody>{filtered.map(r=><tr key={r.id}><td><b>{r.name||r.reference||'—'}</b><small>{r.email||r.sku||r.date||''}</small></td><td>{r.country||[r.origin,r.destination].filter(Boolean).join(' → ')||'—'}</td><td>{r.category||r.notes||(r.quantity?r.quantity+' '+r.unit:'—')}</td><td>{r.amount?money(r.amount,r.currency||'USD'):'—'}</td><td><span className="status">{r.status||'Active'}</span></td><td><button className="delete-btn" onClick={()=>removeRecord(section,r.id)}>Delete</button></td></tr>)}</tbody></table></div>:<Empty title={'No '+active?.label.toLowerCase()+' yet'} text="Add your first record to get started."/ >}</section>
+          </>}
+        </div>
+      </main>
+      {modal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false);}}><form className="modal" onSubmit={saveRecord}><div className="modal-head"><div><p className="eyebrow">NEW RECORD</p><h2>Add {labels[section]}</h2></div><button type="button" className="icon-btn" onClick={()=>setModal(false)}><X/></button></div><div className="form-grid"><label>{section==='orders'?'Order reference':'Name'}<input required value={form.name} onChange={e=>updateForm('name',e.target.value)} placeholder={section==='products'?'e.g. NPK 20-20-20':'Company or record name'}/></label><label>Country<input value={form.country} onChange={e=>updateForm('country',e.target.value)}/></label><label>Contact person / phone<input value={form.contact} onChange={e=>updateForm('contact',e.target.value)}/></label><label>Email<input type="email" value={form.email} onChange={e=>updateForm('email',e.target.value)}/></label><label>Category<input value={form.category} onChange={e=>updateForm('category',e.target.value)}/></label><label>SKU / Product code<input value={form.sku} onChange={e=>updateForm('sku',e.target.value)}/></label><label>Quantity<input type="number" min="0" value={form.quantity} onChange={e=>updateForm('quantity',e.target.value)}/></label><label>Unit<select value={form.unit} onChange={e=>updateForm('unit',e.target.value)}>{['MT','KG','PCS','Container','Lot'].map(x=><option key={x}>{x}</option>)}</select></label><label>Amount<input type="number" min="0" step="0.01" value={form.amount} onChange={e=>updateForm('amount',e.target.value)}/></label><label>Currency<select value={form.currency} onChange={e=>updateForm('currency',e.target.value)}>{['USD','PKR','MYR','EUR','CNY','TRY'].map(x=><option key={x}>{x}</option>)}</select></label><label>Status<select value={form.status} onChange={e=>updateForm('status',e.target.value)}>{['Pending','Confirmed','In Transit','Delivered','Completed','Paid','Partially Paid','Cancelled'].map(x=><option key={x}>{x}</option>)}</select></label><label>Reference / invoice number<input value={form.reference} onChange={e=>updateForm('reference',e.target.value)}/></label><label>Origin<input value={form.origin} onChange={e=>updateForm('origin',e.target.value)}/></label><label>Destination<input value={form.destination} onChange={e=>updateForm('destination',e.target.value)}/></label><label>Date<input type="date" value={form.date} onChange={e=>updateForm('date',e.target.value)}/></label><label className="wide">Notes<textarea rows="3" value={form.notes} onChange={e=>updateForm('notes',e.target.value)}/></label></div><div className="modal-actions"><button type="button" className="secondary" onClick={()=>setModal(false)}>Cancel</button><button className="primary" disabled={loading}>{loading?'Saving…':'Save record'}</button></div></form></div>}
+    </div>
+  );
+}
+function Stat({icon:Icon,label,value,hint}) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><Icon size={19}/></div><strong>{value}</strong><small>{hint}</small></div>; }
+function Empty({title,text}) { return <div className="empty-state"><div className="empty-icon"><Boxes size={22}/></div><b>{title}</b><p>{text}</p></div>; }
+export default App;
