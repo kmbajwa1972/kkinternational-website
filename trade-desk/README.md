@@ -30,7 +30,11 @@ The original AppDeploy source snapshot (version `1794916522673`) is preserved in
 - Existing React UI copied into the independent app folder and wired to the Supabase auth/API adapters.
 
 ## Not yet migrated
-- Gmail OAuth connection, inbox, message actions, send/reply, and convert-to-inquiry workflow.
+- Gmail API inbox, message actions, send/reply, and convert-to-inquiry routes are implemented in the Edge Function.
+- Gmail OAuth is implemented but needs the Google OAuth client ID, client secret, and a 32-byte base64 encryption key to be added as Supabase Edge Function secrets before connection can be tested.
+- Register this exact authorized redirect URI in Google Cloud OAuth settings: `https://tuqdosojggkonenfdojy.supabase.co/functions/v1/trade-desk-api?callback=google`.
+- Add these server-only Edge Function secrets in Supabase: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `EMAIL_TOKEN_ENCRYPTION_KEY`. Never put them in `.env.local`, GitHub, or browser code.
+- Gmail callback is handled by the Edge Function without a browser session; API routes independently verify the Supabase access token.
 - AI inquiry triage and quotation drafting.
 - Full end-to-end sign-in testing, because the final app URL and Supabase Auth redirect allow-list still need to be set.
 - Production deployment and domain cutover.
