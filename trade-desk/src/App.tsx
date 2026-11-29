@@ -51,6 +51,7 @@ function App() {
   const [gmailBusy, setGmailBusy] = useState(false);
 
   const [emailMessages, setEmailMessages] = useState([]);
+  const [emailNextPageToken, setEmailNextPageToken] = useState(null);
   const [emailSelected, setEmailSelected] = useState(null);
   const [emailDraft, setEmailDraft] = useState({ to: '', subject: '', body: '' });
   const [emailCompose, setEmailCompose] = useState(false);
@@ -128,12 +129,14 @@ function App() {
     }
   };
 
-  const loadEmails = async (query = emailQuery) => {
+  const loadEmails = async (query = emailQuery, append = false, pageToken = null) => {
     setEmailLoading(true); setError('');
     try {
-      const response = await api.get('/api/email/messages?maxResults=20&q=' + encodeURIComponent(query));
-      setEmailMessages(response.data.messages || []);
-      setEmailSelected(null);
+      const page = pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '';
+      const response = await api.get('/api/email/messages?maxResults=5&q=' + encodeURIComponent(query) + page);
+      setEmailMessages(old => append ? [...old, ...(response.data.messages || [])] : (response.data.messages || []));
+      setEmailNextPageToken(response.data.nextPageToken || null);
+      if (!append) setEmailSelected(null);
     } catch (e) { setError(e?.response?.data?.error || e.message || 'Could not load Gmail messages.'); }
     finally { setEmailLoading(false); }
   };
@@ -456,6 +459,7 @@ function App() {
                     <strong>{item.subject}</strong><span>{item.snippet}</span>
                     {item.important && <small className="email-important">Important</small>}
                   </button>) : <div className="empty-state"><b>No messages found</b><p>Try refreshing or selecting another mailbox.</p></div>}
+                  {emailNextPageToken && <div className="email-load-more"><button className="secondary" disabled={emailLoading} onClick={() => loadEmails(emailQuery, true, emailNextPageToken)}>{emailLoading ? "Loading…" : "Load next 5 emails"}</button></div>}
                 </div>
                 <div className="email-reading">
                   {emailSelected ? <>
