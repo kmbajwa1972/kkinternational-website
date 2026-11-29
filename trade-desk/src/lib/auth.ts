@@ -1,37 +1,30 @@
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
-export type TradeDeskRole = 'owner' | 'staff' | 'customer' | 'denied';
+export type TradeDeskUser = User & { name: string };
 
 const OWNER_EMAIL = 'kmbajwa1972@gmail.com';
 
-export async function getCurrentUser(): Promise<User | null> {
+export async function getCurrentUser(): Promise<TradeDeskUser | null> {
   const { data, error } = await supabase.auth.getUser();
   if (error) {
     if (error.name === 'AuthSessionMissingError') return null;
     throw error;
   }
-  return data.user;
+  if (!data.user) return null;
+  const name = String(data.user.user_metadata?.full_name || data.user.user_metadata?.name || data.user.email || '');
+  return Object.assign({}, data.user, { name });
 }
 
-/**
- * Passwordless email sign-in. The email must be confirmed through the
- * Supabase Auth email link before a session is established.
- */
 export async function sendSignInLink(email: string, redirectTo = window.location.origin) {
   const normalizedEmail = email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     throw new Error('Enter a valid email address.');
   }
-
   const { error } = await supabase.auth.signInWithOtp({
     email: normalizedEmail,
-    options: {
-      emailRedirectTo: redirectTo,
-      shouldCreateUser: true,
-    },
+    options: { emailRedirectTo: redirectTo, shouldCreateUser: true },
   });
-
   if (error) throw error;
 }
 
@@ -40,15 +33,12 @@ export async function signOut() {
   if (error) throw error;
 }
 
-export function subscribeToAuthChanges(
-  callback: (user: User | null) => void,
-) {
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-    callback(session?.user ?? null);
-  });
-  return () => data.subscription.unsubscribe();
-}
+export const auth = {
+  getUser: getCurrentUser,
+  signInWithRedirect: sendSignInLink,
+  signOut,
+};
 
-export function getInitialRole(email: string): TradeDeskRole {
+export function getInitialRole(email: string) {
   return email.trim().toLowerCase() === OWNER_EMAIL ? 'owner' : 'customer';
 }
