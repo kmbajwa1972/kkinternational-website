@@ -109,6 +109,10 @@ function App() {
     } finally { setLoading(false); }
   };
   useEffect(() => {
+    if ((role === 'owner' || role === 'staff') && sessionStorage.getItem('kki-entry-mode') === 'transport') {
+      setSection('transport');
+      sessionStorage.removeItem('kki-entry-mode');
+    }
     if (role === 'owner' || role === 'staff') loadStaffData();
     if (role === 'customer') loadCustomerData();
     if (role === 'owner') refreshGmailStatus();
@@ -254,6 +258,7 @@ function App() {
   const filtered = useMemo(() => (records[section] || []).filter(r => JSON.stringify(r).toLowerCase().includes(search.toLowerCase())), [records, section, search]);
   const updateForm = (key, value) => setForm(old => ({ ...old, [key]: value }));
   const signIn = mode => {
+    sessionStorage.setItem('kki-entry-mode', mode);
     setEntryMode(mode);
     setLoginLinkSent(false);
     setError('');
@@ -378,6 +383,7 @@ function App() {
         <div className="entry-choice">
           <button className={'entry-option ' + (entryMode === 'customer' ? 'selected' : '')} onClick={() => signIn('customer')}><Users size={20}/><span><b>Customer Portal</b><small>Submit inquiries and view quotations</small></span><ArrowUpRight size={16}/></button>
           <button className={'entry-option ' + (entryMode === 'staff' ? 'selected' : '')} onClick={() => signIn('staff')}><Building2 size={20}/><span><b>Staff Trade Desk</b><small>Owner and approved staff access</small></span><ArrowUpRight size={16}/></button>
+          <button className={'entry-option ' + (entryMode === 'transport' ? 'selected' : '')} onClick={() => signIn('transport')}><Truck size={20}/><span><b>Transport Portal</b><small>Transport Division · Trip cards and fleet records</small></span><ArrowUpRight size={16}/></button>
         </div>
         {entryMode !== 'choice' && <form className="stack-form" onSubmit={sendLoginLink} style={{marginTop: '18px'}}><label>Email address<input type="email" required autoComplete="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="you@company.com" /></label><button className="primary full" disabled={!loginEmail.trim() || loginLinkSent}>{loginLinkSent ? 'Sign-in link sent' : 'Send secure sign-in link'}</button><small>Use the email address approved for your account. Staff access is granted only by the owner.</small></form>}
         {error && <p className="error">{error}</p>}
