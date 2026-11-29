@@ -281,7 +281,7 @@ function App() {
     try {
       await auth.signInWithRedirect(loginEmail);
       setLoginLinkSent(true);
-      setNotice('A sign-in code has been sent. Enter the six-digit code from your email below.');
+      setNotice('A sign-in code has been sent. Enter the 8-digit code from your email below.');
     } catch (e) { setError(e.message || 'Unable to send the sign-in link. Please retry.'); }
   };
   const verifyLoginCode = async e => {
@@ -410,7 +410,7 @@ function App() {
           <button className={'entry-option ' + (entryMode === 'staff' ? 'selected' : '')} onClick={() => signIn('staff')}><Building2 size={20}/><span><b>Staff Trade Desk</b><small>Owner and approved staff access</small></span><ArrowUpRight size={16}/></button>
           <button className={'entry-option ' + (entryMode === 'transport' ? 'selected' : '')} onClick={() => signIn('transport')}><Truck size={20}/><span><b>Transport Portal</b><small>Transport Division · Trip cards and fleet records</small></span><ArrowUpRight size={16}/></button>
         </div>
-        {entryMode !== 'choice' && <form className="stack-form" onSubmit={sendLoginLink} style={{marginTop: '18px'}}><label>Email address<input type="email" required autoComplete="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="you@company.com" /></label><button className="primary full" disabled={!loginEmail.trim() || loginLinkSent}>{loginLinkSent ? 'Verification code sent' : 'Send verification code'}</button>{loginLinkSent && <><label>Six-digit email code<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={loginCode} onChange={e => setLoginCode(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="Enter 6-digit code" /></label><button type="button" className="primary full" disabled={loginCode.length !== 6 || verifyingCode} onClick={verifyLoginCode}>{verifyingCode ? 'Verifying…' : 'Verify code and sign in'}</button></>}<small>Use the email address approved for your account. Staff access is granted only by the owner.</small></form>}
+        {entryMode !== 'choice' && <form className="stack-form" onSubmit={sendLoginLink} style={{marginTop: '18px'}}><label>Email address<input type="email" required autoComplete="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="you@company.com" /></label><button className="primary full" disabled={!loginEmail.trim() || loginLinkSent}>{loginLinkSent ? 'Verification code sent' : 'Send verification code'}</button>{loginLinkSent && <><label>8-digit email code<input inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={loginCode} onChange={e => setLoginCode(e.target.value.replace(/\\D/g, '').slice(0, 8))} placeholder="Enter 8-digit code" /></label><button type="button" className="primary full" disabled={loginCode.length !== 8 || verifyingCode} onClick={verifyLoginCode}>{verifyingCode ? 'Verifying…' : 'Verify code and sign in'}</button></>}<small>Use the email address approved for your account. Staff access is granted only by the owner.</small></form>}
         {error && <p className="error">{error}</p>}
         {notice && <p className="muted">{notice}</p>}
         <small>Sign in securely with an email verification code. Staff access is granted only by the owner.</small>
