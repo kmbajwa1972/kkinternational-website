@@ -28,6 +28,13 @@ export async function sendSignInLink(email: string, redirectTo = window.location
   if (error) throw error;
 }
 
+export async function verifyEmailCode(email: string, token: string) {
+  const normalizedEmail = email.trim().toLowerCase();
+  const { data, error } = await supabase.auth.verifyOtp({ email: normalizedEmail, token: token.trim(), type: 'email' });
+  if (error) throw error;
+  return data;
+}
+
 export async function signOut() {
   const { error } = await supabase.auth.signOut({ scope: 'local' });
   if (error) throw error;
@@ -36,6 +43,7 @@ export async function signOut() {
 export const auth = {
   getUser: getCurrentUser,
   signInWithRedirect: sendSignInLink,
+  verifyEmailCode,
   signOut,
   onAuthStateChange(callback: (user: TradeDeskUser | null) => void) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
