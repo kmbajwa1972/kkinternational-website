@@ -67,18 +67,28 @@ function App() {
   const [dashboardCurrency, setDashboardCurrency] = useState('USD');
 
   useEffect(() => {
-    auth.getUser().then(async current => {
+    let active = true;
+    const unsubscribe = auth.onAuthStateChange(current => {
+      if (!active) return;
       setUser(current);
-      if (current) {
-        try {
-          const response = await api.get('/api/session');
-          setRole(response.data.role);
-        } catch (e) {
-          setError(e?.response?.data?.error || e.message || 'Could not verify account access.');
-          setRole('denied');
-        }
+      if (!current) {
+        setRole('');
+        return;
       }
-    }).catch(e => { setUser(null); setError(e.message || 'Sign-in could not be restored.'); });
+      // Supabase processes the email-link callback asynchronously. React to
+      // INITIAL_SESSION / SIGNED_IN so the app doesn't remain on the login card.
+      void api.get('/api/session').then(response => {
+        if (active) setRole(response.data.role);
+      }).catch(e => {
+        if (!active) return;
+        setError(e?.response?.data?.error || e.message || 'Could not verify account access.');
+        setRole('denied');
+      });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const loadStaffData = async () => {
