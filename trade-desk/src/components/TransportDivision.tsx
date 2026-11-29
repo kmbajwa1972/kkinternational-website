@@ -67,7 +67,7 @@ export default function TransportDivision({ api }: { api: any }) {
   const profit = amount(form.freight) - totalExpense;
 
   const update = (key: keyof Trip, value: string) => setForm(old => ({ ...old, [key]: value, ...(key === 'vehicleNo' ? { name: value.trim() || old.name } : {}) }));
-  const reset = () => { setForm(blankTrip); setEditingId(''); setError(''); setNotice(''); };
+  const reset = () => { setForm(blankTrip); setEditingId(''); setError(''); };
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true); setError(''); setNotice('');
     const vehicle = form.vehicleNo.trim();
