@@ -1,0 +1,316 @@
+import { createClient, type User } from 'npm:@supabase/supabase-js@2.119.2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
+const fail = (message: string, status = 400) => json({ error: message }, status);
+
+const OWNER_EMAIL = 'kmbajwa1972@gmail.com';
+const RECORD_TYPES = new Set(['suppliers', 'buyers', 'products', 'orders', 'shipments', 'payments']);
+
+function toInquiry(row: Record<string, any>) {
+  return {
+    id: row.id, customerUserId: row.customer_user_id, customerEmail: row.customer_email,
+    customerName: row.customer_name, company: row.company, product: row.product,
+    quantity: row.quantity, destination: row.destination, message: row.message,
+    status: row.status, quotation: row.quotation, currency: row.currency, response: row.response,
+    source: row.source, sourceGmailMessageId: row.source_gmail_message_id,
+    sourceGmailThreadId: row.source_gmail_thread_id, emailSubject: row.email_subject,
+    emailDate: row.email_date, senderEmail: row.sender_email, aiSummary: row.ai_summary,
+    aiPriority: row.ai_priority, aiRationale: row.ai_rationale, aiNextStep: row.ai_next_step,
+    aiAnalyzedAt: row.ai_analyzed_at, createdAt: row.created_at, updatedAt: row.updated_at,
+  };
+}
+
+
+function b64bytes(v:string){const s=atob(v);return Uint8Array.from(s,c=>c.charCodeAt(0));}
+function b64(v:Uint8Array){return btoa(Array.from(v,x=>String.fromCharCode(x)).join(''));}
+function b64url(v:Uint8Array){return b64(v).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');}
+function decode64url(v:string){const s=v.replace(/-/g,'+').replace(/_/g,'/');return new TextDecoder().decode(b64bytes(s+'='.repeat((4-s.length%4)%4)));}
+function hdr(h:any[],n:string){return h.find(x=>x.name?.toLowerCase()===n.toLowerCase())?.value||'';}
+function mime(payload:any,type:string):string{if(!payload)return '';if(payload.mimeType===type&&payload.body?.data){try{return decode64url(payload.body.data)}catch{return ''}}for(const p of payload.parts||[]){const v=mime(p,type);if(v)return v}return ''}
+function cleanEmailText(value:string){
+ let text=value;
+ const markers=['read in browser','view in browser','privacy policy','if you no longer wish to receive','unsubscribe here','unsubscribe from these emails'];
+ const lower=text.toLowerCase();
+ const positions=markers.map(m=>lower.indexOf(m)).filter(i=>i>=0);
+ if(positions.length) text=text.slice(0,Math.min(...positions));
+ text=text.replace(/copyright\\s+\\d{4}[^\\n]*/gi,'').replace(/\\n{3,}/g,'\\n\\n').trim();
+ return text;
+}
+function plainBody(payload:any){const p=mime(payload,'text/plain');if(p)return cleanEmailText(p);return cleanEmailText(mime(payload,'text/html').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').trim());}
+async function gmailToken(db:any){
+ const {data:c,error}=await db.from('gmail_oauth_connections').select('encrypted_refresh_token,iv').eq('id','owner').maybeSingle();
+ if(error)throw error;if(!c)throw new Error('Gmail is not connected. Connect Gmail from Email Centre.');
+ const cid=Deno.env.get('GOOGLE_OAUTH_CLIENT_ID'), secret=Deno.env.get('GOOGLE_OAUTH_CLIENT_SECRET'), enc=Deno.env.get('EMAIL_TOKEN_ENCRYPTION_KEY');
+ if(!cid||!secret||!enc)throw new Error('Google OAuth server secrets are not configured.');
+ const kb=b64bytes(enc);if(kb.length!==32)throw new Error('EMAIL_TOKEN_ENCRYPTION_KEY must be base64-encoded 32-byte key.');
+ const key=await crypto.subtle.importKey('raw',kb,{name:'AES-GCM'},false,['decrypt']);
+ const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64bytes(c.iv)},key,b64bytes(c.encrypted_refresh_token));
+ const refresh=new TextDecoder().decode(raw);
+ const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:cid,client_secret:secret,refresh_token:refresh,grant_type:'refresh_token'})});
+ const data=await response.json();if(!response.ok||!data.access_token)throw new Error('Gmail authorization refresh failed. Reconnect Gmail.');
+ return data.access_token as string;
+}
+async function gmail(db:any,path:string,method='GET',body?:unknown){
+ const token=await gmailToken(db);
+ const response=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ const data=response.status===204?null:await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(String(data?.error?.message||'Gmail request failed').slice(0,300));return data;
+}
+
+Deno.serve(async (req: Request) => {
+  const url = Deno.env.get('SUPABASE_URL') || '';
+
+  const requestUrl = new URL(req.url);
+  if (req.method === 'GET' && requestUrl.searchParams.get('callback') === 'google') {
+    try {
+      const code = requestUrl.searchParams.get('code') || '';
+      const state = requestUrl.searchParams.get('state') || '';
+      const oauthError = requestUrl.searchParams.get('error');
+      if (oauthError) return new Response('Google authorization was not completed: '+oauthError,{status:400});
+      if (!code || !state) return new Response('Missing Google authorization code or state.',{status:400});
+      const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+      const clientId = Deno.env.get('GOOGLE_OAUTH_CLIENT_ID');
+      const clientSecret = Deno.env.get('GOOGLE_OAUTH_CLIENT_SECRET');
+      const encryptionKey = Deno.env.get('EMAIL_TOKEN_ENCRYPTION_KEY');
+      if (!serviceKey || !clientId || !clientSecret || !encryptionKey) return new Response('Server OAuth configuration is incomplete.',{status:500});
+      const admin = createClient(url, serviceKey, {auth:{persistSession:false,autoRefreshToken:false}});
+      const {data: saved, error: stateError} = await admin.from('gmail_oauth_states').select('*').eq('id',state).maybeSingle();
+      if(stateError || !saved || new Date(saved.expires_at).getTime()<Date.now()) return new Response('This Google authorization link is invalid or expired. Start again from Trade Desk.',{status:400});
+      await admin.from('gmail_oauth_states').delete().eq('id',state);
+      const callbackUri = url + '/functions/v1/trade-desk-api?callback=google';
+      const tokenResponse = await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,client_id:clientId,client_secret:clientSecret,redirect_uri:callbackUri,grant_type:'authorization_code'})});
+      const tokenData = await tokenResponse.json();
+      if(!tokenResponse.ok || !tokenData.refresh_token) return new Response('Google token exchange failed. '+String(tokenData.error||'No refresh token returned.'),{status:502});
+      const keyBytes=b64bytes(encryptionKey);
+      if(keyBytes.length!==32)return new Response('EMAIL_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key.',{status:500});
+      const iv=crypto.getRandomValues(new Uint8Array(12));
+      const key=await crypto.subtle.importKey('raw',keyBytes,{name:'AES-GCM'},false,['encrypt']);
+      const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(tokenData.refresh_token));
+      const {error:saveError}=await admin.from('gmail_oauth_connections').upsert({id:'owner',encrypted_refresh_token:b64(new Uint8Array(encrypted)),iv:b64(iv),encryption:'AES-256-GCM',scopes:tokenData.scope||'',connected_at:new Date().toISOString(),updated_at:new Date().toISOString()});
+      if(saveError) return new Response('Google connected, but secure token storage failed: '+saveError.message,{status:500});
+      return new Response('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Gmail connected</title></head><body style="font-family:Arial,sans-serif;padding:40px;max-width:650px;margin:auto"><h2>Gmail connected successfully</h2><p>Your K.K. International Gmail connection has been encrypted and saved securely.</p><p>You can close this page and return to the Trade Desk, then refresh Gmail status.</p></body></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+    } catch(e) { return new Response('Google authorization failed: '+(e instanceof Error?e.message:'Unexpected error'),{status:500}); }
+  }
+
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return fail('Method not allowed.', 405);
+
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  if (!url || !anonKey) return fail('Server configuration is incomplete.', 500);
+
+  const authorization = req.headers.get('Authorization') || '';
+  const token = authorization.replace(/^Bearer\s+/i, '');
+  if (!token) return fail('Please sign in to continue.', 401);
+
+  const supabase = createClient(url, anonKey, {
+    global: { headers: { Authorization: 'Bearer ' + token } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: userData, error: userError } = await supabase.auth.getUser(token);
+  const user = userData.user as User | null;
+  if (userError || !user) return fail('Your session is invalid or expired. Please sign in again.', 401);
+
+  let input: { path?: string; method?: string; body?: Record<string, unknown>; query?: Record<string, string> };
+  try { input = await req.json(); } catch { return fail('A valid request body is required.'); }
+
+  const parsed = new URL(String(input.path || ''), 'https://local.invalid');
+  const path = parsed.pathname;
+  const query = { ...Object.fromEntries(parsed.searchParams.entries()), ...(input.query || {}) };
+  const method = String(input.method || 'GET').toUpperCase();
+  const body = input.body && typeof input.body === 'object' ? input.body : {};
+  const email = (user.email || '').toLowerCase();
+  const isOwner = email === OWNER_EMAIL;
+
+  const { data: staffRow } = isOwner ? { data: { active: true } } : await supabase
+    .from('staff_access').select('active').eq('email', email).maybeSingle();
+  const isStaff = isOwner || staffRow?.active === true;
+
+  const requireStaff = () => isStaff ? null : fail('Staff access is not enabled for this account.', 403);
+  const requireOwner = () => isOwner ? null : fail('Only the account owner can manage staff access.', 403);
+
+
+  if(path==='/api/email/google/status'&&method==='GET'){
+    const denied=requireOwner();if(denied)return denied;
+    const configured=Boolean(Deno.env.get('GOOGLE_OAUTH_CLIENT_ID')&&Deno.env.get('GOOGLE_OAUTH_CLIENT_SECRET')&&Deno.env.get('EMAIL_TOKEN_ENCRYPTION_KEY'));
+    const {data,error}=await supabase.from('gmail_oauth_connections').select('id').eq('id','owner').maybeSingle();
+    if(error)return fail(error.message,400);
+    return json({configured,connected:Boolean(data),callbackUri:url+'/functions/v1/trade-desk-api?callback=google'});
+  }
+  if(path==='/api/email/google/start'&&method==='GET'){
+    const denied=requireOwner();if(denied)return denied;
+    const clientId=Deno.env.get('GOOGLE_OAUTH_CLIENT_ID');
+    if(!clientId||!Deno.env.get('GOOGLE_OAUTH_CLIENT_SECRET')||!Deno.env.get('EMAIL_TOKEN_ENCRYPTION_KEY'))return fail('Google OAuth server secrets are not configured.',409);
+    const state=crypto.randomUUID()+crypto.randomUUID();
+    const {error}=await supabase.from('gmail_oauth_states').insert({id:state,owner_user_id:user.id,expires_at:new Date(Date.now()+600000).toISOString()});
+    if(error)return fail(error.message,500);
+    const callback=url+'/functions/v1/trade-desk-api?callback=google';
+    const params=new URLSearchParams({client_id:clientId,redirect_uri:callback,response_type:'code',scope:'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send',access_type:'offline',prompt:'consent',state});
+    return json({authorizationUrl:'https://accounts.google.com/o/oauth2/v2/auth?'+params.toString()});
+  }
+  if(path==='/api/email/messages'&&method==='GET'){
+    const denied=requireStaff();if(denied)return denied;
+    try{
+      const max=Math.min(30,Math.max(1,Number(query.maxResults||5)));
+      const params=new URLSearchParams({maxResults:String(max),q:String(query.q||'in:inbox')});if(query.pageToken)params.set('pageToken',String(query.pageToken));
+      const list:any=await gmail(supabase,'messages?'+params.toString());
+      const messages=await Promise.all((list.messages||[]).map(async(item:any)=>{
+        const m:any=await gmail(supabase,'messages/'+encodeURIComponent(item.id)+'?format=full');const h=m.payload?.headers||[];
+        return {id:m.id,threadId:m.threadId,snippet:m.snippet||'',subject:hdr(h,'Subject')||'(no subject)',from:hdr(h,'From'),to:hdr(h,'To'),date:hdr(h,'Date')||(m.internalDate?new Date(Number(m.internalDate)).toISOString():''),messageId:hdr(h,'Message-ID'),references:hdr(h,'References'),body:plainBody(m.payload),labels:m.labelIds||[],unread:(m.labelIds||[]).includes('UNREAD'),important:(m.labelIds||[]).includes('IMPORTANT')};
+      }));
+      return json({messages,nextPageToken:list.nextPageToken||null,resultSizeEstimate:list.resultSizeEstimate||0});
+    }catch(e){return fail(e instanceof Error?e.message:'Could not load Gmail messages.',502)}
+  }
+  if(path.startsWith('/api/email/messages/')&&path.endsWith('/action')&&method==='POST'){
+    const denied=requireStaff();if(denied)return denied;
+    try{const id=decodeURIComponent(path.split('/')[4]||''),action=String(body.action||''),changes:any={};
+      if(action==='read')changes.removeLabelIds=['UNREAD'];else if(action==='unread')changes.addLabelIds=['UNREAD'];else if(action==='important')changes.addLabelIds=['IMPORTANT'];else if(action==='unimportant')changes.removeLabelIds=['IMPORTANT'];else if(action==='archive')changes.removeLabelIds=['INBOX'];else if(action==='trash')changes.addLabelIds=['TRASH'];else if(action==='restore'){changes.removeLabelIds=['TRASH'];changes.addLabelIds=['INBOX']}else return fail('Unsupported email action.');
+      await gmail(supabase,'messages/'+encodeURIComponent(id)+'/modify','POST',changes);return json({updated:true,action});
+    }catch(e){return fail(e instanceof Error?e.message:'Email action failed.',502)}
+  }
+  if(path.startsWith('/api/email/messages/')&&path.endsWith('/convert')&&method==='POST'){
+    const denied=requireStaff();if(denied)return denied;
+    try{const id=decodeURIComponent(path.split('/')[4]||'');if(!/^[A-Za-z0-9_-]+$/.test(id))return fail('Invalid Gmail message reference.');
+      const {data:old}=await supabase.from('customer_inquiries').select('*').eq('source_gmail_message_id',id).maybeSingle();if(old)return json({alreadyConverted:true,inquiry:toInquiry(old)});
+      const product=String(body.product||'').trim();if(!product)return fail('Enter the product or service before creating the inquiry.');
+      const m:any=await gmail(supabase,'messages/'+encodeURIComponent(id)+'?format=full');if((m.labelIds||[]).includes('SENT'))return fail('Only incoming emails can be converted into customer inquiries.');
+      const h=m.payload?.headers||[],from=hdr(h,'From'),sender=((from.match(/<([^>]+)>/)||[null,from])[1]||'').trim();
+      const {data,error}=await supabase.from('customer_inquiries').insert({source:'gmail',source_gmail_message_id:id,source_gmail_thread_id:String(m.threadId||''),email_subject:hdr(h,'Subject')||'(no subject)',email_date:hdr(h,'Date')||'',sender_email:sender,customer_email:sender,customer_user_id:null,customer_name:from.replace(/<[^>]+>/,'').replace(/"/g,'').trim(),company:String(body.company||'').trim(),product,quantity:String(body.quantity||'').trim(),destination:String(body.destination||'').trim(),message:plainBody(m.payload)||m.snippet||'',status:'New'}).select('*').single();
+      if(error)return fail(error.message,400);return json({alreadyConverted:false,inquiry:toInquiry(data)},201);
+    }catch(e){return fail(e instanceof Error?e.message:'Email could not be converted.',502)}
+  }
+  if(path.startsWith('/api/email/messages/')&&method==='GET'){
+    const denied=requireStaff();if(denied)return denied;
+    try{const id=decodeURIComponent(path.split('/')[4]||''),m:any=await gmail(supabase,'messages/'+encodeURIComponent(id)+'?format=full'),h=m.payload?.headers||[];
+      return json({id:m.id,threadId:m.threadId,snippet:m.snippet||'',subject:hdr(h,'Subject')||'(no subject)',from:hdr(h,'From'),to:hdr(h,'To'),date:hdr(h,'Date'),messageId:hdr(h,'Message-ID'),references:hdr(h,'References'),body:plainBody(m.payload),labels:m.labelIds||[],unread:(m.labelIds||[]).includes('UNREAD'),important:(m.labelIds||[]).includes('IMPORTANT')});
+    }catch(e){return fail(e instanceof Error?e.message:'Could not open this email.',502)}
+  }
+  if(path==='/api/email/send'&&method==='POST'){
+    const denied=requireStaff();if(denied)return denied;
+    try{const to=String(body.to||'').trim(),subject=String(body.subject||'').replace(/[\\r\\n]+/g,' ').trim(),message=String(body.body||'').trim();
+      if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to))return fail('Enter a valid recipient email address.');if(!message)return fail('Email message cannot be empty.');
+      const text64=b64(new TextEncoder().encode(message)),raw='To: '+to+'\\r\\nSubject: '+(subject||'(no subject)')+'\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/plain; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n'+(body.inReplyTo?'In-Reply-To: '+String(body.inReplyTo).replace(/[\\r\\n]+/g,' ')+'\\r\\n':'')+(body.references?'References: '+String(body.references).replace(/[\\r\\n]+/g,' ')+'\\r\\n':'')+'\\r\\n'+text64;
+      const payload:any={raw:b64url(new TextEncoder().encode(raw))};if(body.threadId)payload.threadId=String(body.threadId);
+      const sent:any=await gmail(supabase,'messages/send','POST',payload);return json({sent:true,id:sent.id,threadId:sent.threadId});
+    }catch(e){return fail(e instanceof Error?e.message:'Email could not be sent.',502)}
+  }
+
+  if (path === '/api/session' && method === 'GET') {
+    return json({ role: isOwner ? 'owner' : isStaff ? 'staff' : 'customer', email: user.email || '' });
+  }
+
+  if (path.startsWith('/api/records/')) {
+    const denied = requireStaff(); if (denied) return denied;
+    const kind = path.split('/')[3] || '';
+    if (!RECORD_TYPES.has(kind)) return fail('Unsupported record type.');
+    if (method === 'GET') {
+      const { data, error } = await supabase.from('trade_records').select('*').eq('record_type', kind).order('created_at', { ascending: false }).limit(100);
+      if (error) return fail(error.message, 400);
+      return json({ items: (data || []).map(row => ({ id: row.id, ...(row.data || {}), createdAt: row.created_at, updatedAt: row.updated_at })) });
+    }
+    if (method === 'POST') {
+      const name = String(body.name || '').trim();
+      if (!name) return fail('Name or reference is required.');
+      const { data, error } = await supabase.from('trade_records').insert({
+        record_type: kind, data: { ...body, name, createdBy: email },
+        created_by: user.id,
+      }).select('*').single();
+      if (error) return fail(error.message, 400);
+      return json({ id: data.id, ...data.data, createdAt: data.created_at, updatedAt: data.updated_at }, 201);
+    }
+    if (method === 'DELETE') {
+      const id = path.split('/')[4];
+      if (!id) return fail('Record reference is required.');
+      const { data, error } = await supabase.from('trade_records').delete().eq('record_type', kind).eq('id', id).select('id').maybeSingle();
+      if (error) return fail(error.message, 400);
+      if (!data) return fail('Record not found.', 404);
+      return json({ deleted: true });
+    }
+  }
+
+  if (path === '/api/staff' && method === 'GET') {
+    const denied = requireOwner(); if (denied) return denied;
+    const { data, error } = await supabase.from('staff_access').select('id,email,active,created_at').order('created_at', { ascending: false });
+    if (error) return fail(error.message, 400);
+    return json({ items: (data || []).filter(row => row.email.toLowerCase() !== OWNER_EMAIL).map(row => ({ id: row.id, email: row.email, active: row.active, createdAt: row.created_at })) });
+  }
+  if (path === '/api/staff' && method === 'POST') {
+    const denied = requireOwner(); if (denied) return denied;
+    const staffEmail = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(staffEmail)) return fail('Enter a valid staff email address.');
+    if (staffEmail === OWNER_EMAIL) return fail('The owner already has administrator access.');
+    const { data, error } = await supabase.from('staff_access').upsert({ email: staffEmail, active: true, created_by: user.id, updated_at: new Date().toISOString() }, { onConflict: 'email' }).select('id,email,active').single();
+    if (error) return fail(error.message, 400);
+    return json({ id: data.id, email: data.email, active: data.active }, 201);
+  }
+  if (path.startsWith('/api/staff/') && method === 'DELETE') {
+    const denied = requireOwner(); if (denied) return denied;
+    const id = path.split('/')[3];
+    const { data, error } = await supabase.from('staff_access').delete().eq('id', id).neq('email', OWNER_EMAIL).select('id').maybeSingle();
+    if (error) return fail(error.message, 400);
+    if (!data) return fail('Staff member not found.', 404);
+    return json({ removed: true });
+  }
+
+  if (path === '/api/inquiries' && method === 'POST') {
+    const product = String(body.product || '').trim();
+    if (!product) return fail('Please enter the product or service you need.');
+    const { data, error } = await supabase.from('customer_inquiries').insert({
+      customer_user_id: user.id, customer_email: email,
+      customer_name: String(body.customerName || '').trim(),
+      company: String(body.company || '').trim(), product,
+      quantity: String(body.quantity || '').trim(),
+      destination: String(body.destination || '').trim(),
+      message: String(body.message || '').trim(), status: 'New',
+    }).select('*').single();
+    if (error) return fail(error.message, 400);
+    return json(toInquiry(data), 201);
+  }
+  if (path === '/api/my-inquiries' && method === 'GET') {
+    const { data, error } = await supabase.from('customer_inquiries').select('*').eq('customer_user_id', user.id).order('created_at', { ascending: false }).limit(100);
+    if (error) return fail(error.message, 400);
+    return json({ items: (data || []).map(toInquiry) });
+  }
+  if (path === '/api/inquiries' && method === 'GET') {
+    const denied = requireStaff(); if (denied) return denied;
+    const { data, error } = await supabase.from('customer_inquiries').select('*').order('created_at', { ascending: false }).limit(100);
+    if (error) return fail(error.message, 400);
+    return json({ items: (data || []).map(toInquiry) });
+  }
+  if (path.startsWith('/api/inquiries/') && method === 'PUT') {
+    const denied = requireStaff(); if (denied) return denied;
+    const id = decodeURIComponent(path.split('/')[3] || '');
+    const { data, error } = await supabase.from('customer_inquiries').update({
+      status: String(body.status || 'Under Review'),
+      quotation: String(body.quotation || ''),
+      currency: String(body.currency || 'USD'),
+      response: String(body.response || ''),
+      updated_at: new Date().toISOString(),
+    }).eq('id', id).select('id').maybeSingle();
+    if (error) return fail(error.message, 400);
+    if (!data) return fail('Inquiry not found or could not be updated.', 404);
+    return json({ updated: true });
+  }
+  if (path.startsWith('/api/inquiries/') && method === 'DELETE') {
+    const denied = requireStaff(); if (denied) return denied;
+    const id = decodeURIComponent(path.split('/')[3] || '');
+    const { data, error } = await supabase.from('customer_inquiries').delete().eq('id', id).select('id').maybeSingle();
+    if (error) return fail(error.message, 400);
+    if (!data) return fail('Inquiry not found or already deleted.', 404);
+    return json({ deleted: true, id });
+  }
+
+  if (path.startsWith('/api/email/') || path === '/api/ai/assist') {
+    return fail('This Trade Desk feature is being migrated and is not available in the independent version yet.', 501);
+  }
+
+  return fail('Unknown Trade Desk API route.', 404);
+});

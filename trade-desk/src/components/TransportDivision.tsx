@@ -1,0 +1,137 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardList, Printer, Save, Truck } from 'lucide-react';
+
+type Trip = {
+  id?: string;
+  name: string;
+  vehicleNo: string;
+  loadingDate: string;
+  returnDate: string;
+  route: string;
+  weight: string;
+  currency: string;
+  dieselPump: string;
+  dieselRoad: string;
+  foodExpense: string;
+  tollPlaza: string;
+  motorwayChallan: string;
+  billMarket: string;
+  otherExpenses: string;
+  miscellaneous: string;
+  freight: string;
+  advance: string;
+  driverExp: string;
+  notes: string;
+  createdAt?: string;
+};
+
+const blankTrip: Trip = {
+  name: '', vehicleNo: '', loadingDate: '', returnDate: '', route: '', weight: '',
+  currency: 'PKR', dieselPump: '', dieselRoad: '', foodExpense: '', tollPlaza: '',
+  motorwayChallan: '', billMarket: '', otherExpenses: '', miscellaneous: '',
+  freight: '', advance: '', driverExp: '', notes: '',
+};
+
+const expenseFields: [keyof Trip, string][] = [
+  ['dieselPump', 'Diesel (Pump)'], ['dieselRoad', 'Diesel (Road)'],
+  ['foodExpense', 'Food Expense'], ['tollPlaza', 'Toll Plaza'],
+  ['motorwayChallan', 'Motorway Challan'], ['billMarket', 'Bill Market'],
+  ['otherExpenses', 'Other Expenses'], ['miscellaneous', 'Miscellaneous'],
+];
+const amount = (v: string | undefined) => Number(v || 0);
+const money = (v: number, currency: string) => new Intl.NumberFormat('en-PK', { style: 'currency', currency, maximumFractionDigits: 0 }).format(v);
+
+export default function TransportDivision({ api }: { api: any }) {
+  const [trips, setTrips] = useState<Trip[]>([]);
+  const [form, setForm] = useState<Trip>(blankTrip);
+  const [editingId, setEditingId] = useState('');
+  const [selected, setSelected] = useState<Trip | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const loadTrips = async () => {
+    setLoading(true); setError('');
+    try {
+      const response = await api.get('/api/records/transport_trips');
+      setTrips(response.data.items || []);
+    } catch (e: any) {
+      setError(e?.response?.data?.error || e.message || 'Could not load transport trip cards.');
+    } finally { setLoading(false); }
+  };
+  useEffect(() => { loadTrips(); }, []);
+
+  const expenses = useMemo(() => expenseFields.reduce((sum, [key]) => sum + amount(form[key] as string), 0), [form]);
+  const totalExpense = expenses + amount(form.driverExp);
+  const balance = amount(form.freight) - amount(form.advance);
+  const profit = amount(form.freight) - totalExpense;
+
+  const update = (key: keyof Trip, value: string) => setForm(old => ({ ...old, [key]: value, ...(key === 'vehicleNo' ? { name: value.trim() || old.name } : {}) }));
+  const reset = () => { setForm(blankTrip); setEditingId(''); setError(''); };
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault(); setLoading(true); setError(''); setNotice('');
+    const vehicle = form.vehicleNo.trim();
+    if (!vehicle) { setError('Enter the vehicle number.'); setLoading(false); return; }
+    const payload = { ...form, name: vehicle, totalExpense, balance, profit };
+    try {
+      if (editingId) await api.put('/api/records/transport_trips/' + encodeURIComponent(editingId), payload);
+      else await api.post('/api/records/transport_trips', payload);
+      await loadTrips();
+      setNotice(editingId ? 'Trip card updated successfully.' : 'Trip card saved successfully.');
+      reset();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || e.message || 'Could not save this trip card.');
+    } finally { setLoading(false); }
+  };
+  const edit = (trip: Trip) => {
+    setForm({ ...blankTrip, ...trip });
+    setEditingId(trip.id || '');
+    setSelected(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const remove = async (trip: Trip) => {
+    if (!trip.id || !window.confirm('Delete this transport trip card?')) return;
+    setLoading(true); setError('');
+    try { await api.delete('/api/records/transport_trips/' + encodeURIComponent(trip.id)); await loadTrips(); setNotice('Trip card deleted.'); if (selected?.id === trip.id) setSelected(null); }
+    catch (e: any) { setError(e?.response?.data?.error || e.message || 'Could not delete this trip card.'); }
+    finally { setLoading(false); }
+  };
+  const print = (trip: Trip) => { setSelected(trip); window.setTimeout(() => window.print(), 100); };
+
+  return <div className="transport-division">
+    <div className="page-heading"><div><p className="eyebrow">K.K. INTERNATIONAL · FLEET OPERATIONS</p><h1>Transport Division</h1><p className="muted">Trip cards and expense records for K.K. International's own trailers.</p></div><button type="button" className="secondary" onClick={loadTrips} disabled={loading}><ClipboardList size={15}/> Refresh trips</button></div>
+    {error && <div className="alert">{error}</div>}{notice && <div className="notice">{notice}<button type="button" onClick={() => setNotice('')}>×</button></div>}
+    <form className="panel transport-form" onSubmit={save}>
+      <div className="panel-head"><div><p className="eyebrow">TRIP RECORD</p><h2>{editingId ? 'Edit Trip Card' : 'New Trip Card'}</h2><p className="muted">Enter vehicle, route, dates and trip expenses.</p></div><span className="status">Internal fleet only</span></div>
+      <div className="transport-section-title"><Truck size={17}/> Trip Details</div>
+      <div className="form-grid">
+        <label>Vehicle No.<input required value={form.vehicleNo} onChange={e=>update('vehicleNo',e.target.value)} placeholder="e.g. TKR-123"/></label>
+        <label>Loading Date<input type="date" value={form.loadingDate} onChange={e=>update('loadingDate',e.target.value)}/></label>
+        <label>Return Date<input type="date" value={form.returnDate} onChange={e=>update('returnDate',e.target.value)}/></label>
+        <label>Weight<input value={form.weight} onChange={e=>update('weight',e.target.value)} placeholder="e.g. 25 MT"/></label>
+        <label className="wide">Route / Station<input value={form.route} onChange={e=>update('route',e.target.value)} placeholder="Loading point → destination / station"/></label>
+        <label>Currency<select value={form.currency} onChange={e=>update('currency',e.target.value)}><option>PKR</option><option>USD</option></select></label>
+      </div>
+      <div className="transport-section-title"><ClipboardList size={17}/> Expense Details</div>
+      <div className="form-grid transport-expenses">
+        {expenseFields.map(([key,label])=><label key={key}>{label}<input type="number" min="0" step="0.01" value={String(form[key] ?? '')} onChange={e=>update(key,e.target.value)} placeholder="0.00"/></label>)}
+      </div>
+      <div className="transport-total"><span>Total Expense (including Driver Exp)</span><strong>{money(totalExpense,form.currency)}</strong></div>
+      <div className="transport-section-title"><CheckCircle2 size={17}/> Financial Summary</div>
+      <div className="form-grid">
+        <label>Freight<input type="number" min="0" step="0.01" value={form.freight} onChange={e=>update('freight',e.target.value)}/></label>
+        <label>Advance<input type="number" min="0" step="0.01" value={form.advance} onChange={e=>update('advance',e.target.value)}/></label>
+        <label>Driver Exp<input type="number" min="0" step="0.01" value={form.driverExp} onChange={e=>update('driverExp',e.target.value)}/></label>
+        <label>Balance (Freight − Advance)<input readOnly value={money(balance,form.currency)}/></label>
+      </div>
+      <div className="transport-profit"><span>Estimated Trip Profit</span><strong>{money(profit,form.currency)}</strong></div>
+      <label className="transport-notes">Notes<textarea rows={2} value={form.notes} onChange={e=>update('notes',e.target.value)} placeholder="Optional trip notes"/></label>
+      <div className="modal-actions"><button type="button" className="secondary" onClick={reset}>Clear</button><button className="primary" disabled={loading}><Save size={16}/>{loading ? 'Saving…' : editingId ? 'Update Trip Card' : 'Save Card'}</button></div>
+    </form>
+    <section className="panel transport-trip-list">
+      <div className="panel-head"><div><p className="eyebrow">FLEET HISTORY</p><h2>Saved Trip Cards</h2><p className="muted">Review, edit or print previously saved trips.</p></div><span className="status">{trips.length} trips</span></div>
+      {loading && !trips.length ? <div className="empty-state">Loading trip cards…</div> : trips.length ? <div className="table-wrap"><table><thead><tr><th>Vehicle No.</th><th>Loading Date</th><th>Return Date</th><th>Route / Station</th><th>Weight</th><th>Freight</th><th>Profit</th><th>Actions</th></tr></thead><tbody>{trips.map(t=><tr key={t.id}><td><b>{t.vehicleNo}</b></td><td>{t.loadingDate || '—'}</td><td>{t.returnDate || '—'}</td><td>{t.route || '—'}</td><td>{t.weight || '—'}</td><td>{money(amount(t.freight),t.currency || 'PKR')}</td><td>{money(amount(t.profit),t.currency || 'PKR')}</td><td><div className="transport-row-actions"><button type="button" className="secondary" onClick={()=>edit(t)}>Edit</button><button type="button" className="secondary" onClick={()=>print(t)}><Printer size={14}/> Print</button><button type="button" className="delete-btn" onClick={()=>remove(t)}>Delete</button></div></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon"><Truck size={22}/></div><b>No trip cards yet</b><p>Save the first trip card above to start the fleet record.</p></div>}
+    </section>
+    {selected && <div className="transport-print-only"><div className="transport-print-head"><h1>K.K. INTERNATIONAL</h1><h2>TRANSPORT DIVISION · TRIP CARD</h2></div><div className="transport-print-grid"><div><b>Vehicle No.</b><span>{selected.vehicleNo}</span></div><div><b>Loading Date</b><span>{selected.loadingDate || '—'}</span></div><div><b>Return Date</b><span>{selected.returnDate || '—'}</span></div><div><b>Route / Station</b><span>{selected.route || '—'}</span></div><div><b>Weight</b><span>{selected.weight || '—'}</span></div></div><h3>Expense Details</h3><table><tbody>{expenseFields.map(([key,label])=><tr key={key}><td>{label}</td><td>{money(amount(selected[key] as string),selected.currency)}</td></tr>)}<tr><td>Driver Exp</td><td>{money(amount(selected.driverExp),selected.currency)}</td></tr><tr><th>Total Expense</th><th>{money(amount(selected.totalExpense),selected.currency)}</th></tr></tbody></table><h3>Financial Summary</h3><table><tbody><tr><td>Freight</td><td>{money(amount(selected.freight),selected.currency)}</td></tr><tr><td>Advance</td><td>{money(amount(selected.advance),selected.currency)}</td></tr><tr><td>Balance</td><td>{money(amount(selected.balance),selected.currency)}</td></tr><tr><th>Profit</th><th>{money(amount(selected.profit),selected.currency)}</th></tr></tbody></table><p>{selected.notes || ''}</p></div>}
+  </div>;
+}
