@@ -37,6 +37,17 @@ export const auth = {
   getUser: getCurrentUser,
   signInWithRedirect: sendSignInLink,
   signOut,
+  onAuthStateChange(callback: (user: TradeDeskUser | null) => void) {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!['INITIAL_SESSION', 'SIGNED_IN', 'SIGNED_OUT'].includes(event)) return;
+      const user = session?.user;
+      const current = user
+        ? Object.assign({}, user, { name: String(user.user_metadata?.full_name || user.user_metadata?.name || user.email || '') })
+        : null;
+      callback(current);
+    });
+    return () => subscription.unsubscribe();
+  },
 };
 
 export function getInitialRole(email: string) {
