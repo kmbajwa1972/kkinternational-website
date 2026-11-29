@@ -1,0 +1,4 @@
+project_id = "tuqdosojggkonenfdojy"
+
+[functions.trade-desk-api]
+verify_jwt = true
