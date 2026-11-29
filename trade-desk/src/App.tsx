@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { auth } from './lib/auth';
 import { api } from './lib/api';
+import TransportDivision from './components/TransportDivision';
 import {
   Anchor, Archive, ArrowDownToLine, ArrowLeft, ArrowUpRight, BarChart3, Boxes, Building2,
   BrainCircuit, Calculator, CheckCircle2, CircleDollarSign, FileText, Globe2, LayoutDashboard,
@@ -15,6 +16,7 @@ const modules = [
   { key: 'products', label: 'Products', icon: Package },
   { key: 'orders', label: 'Purchase orders', icon: ShoppingCart },
   { key: 'shipments', label: 'Shipments', icon: Ship },
+  { key: 'transport', label: 'Transport Division', icon: Truck },
   { key: 'payments', label: 'Payments', icon: Wallet },
   { key: 'inquiries', label: 'Customer inquiries', icon: FileText },
   { key: 'calculator', label: 'Cost calculator', icon: Calculator },
@@ -107,6 +109,10 @@ function App() {
     } finally { setLoading(false); }
   };
   useEffect(() => {
+    if ((role === 'owner' || role === 'staff') && sessionStorage.getItem('kki-entry-mode') === 'transport') {
+      setSection('transport');
+      sessionStorage.removeItem('kki-entry-mode');
+    }
     if (role === 'owner' || role === 'staff') loadStaffData();
     if (role === 'customer') loadCustomerData();
     if (role === 'owner') refreshGmailStatus();
@@ -252,6 +258,7 @@ function App() {
   const filtered = useMemo(() => (records[section] || []).filter(r => JSON.stringify(r).toLowerCase().includes(search.toLowerCase())), [records, section, search]);
   const updateForm = (key, value) => setForm(old => ({ ...old, [key]: value }));
   const signIn = mode => {
+    sessionStorage.setItem('kki-entry-mode', mode);
     setEntryMode(mode);
     setLoginLinkSent(false);
     setError('');
@@ -376,6 +383,7 @@ function App() {
         <div className="entry-choice">
           <button className={'entry-option ' + (entryMode === 'customer' ? 'selected' : '')} onClick={() => signIn('customer')}><Users size={20}/><span><b>Customer Portal</b><small>Submit inquiries and view quotations</small></span><ArrowUpRight size={16}/></button>
           <button className={'entry-option ' + (entryMode === 'staff' ? 'selected' : '')} onClick={() => signIn('staff')}><Building2 size={20}/><span><b>Staff Trade Desk</b><small>Owner and approved staff access</small></span><ArrowUpRight size={16}/></button>
+          <button className={'entry-option ' + (entryMode === 'transport' ? 'selected' : '')} onClick={() => signIn('transport')}><Truck size={20}/><span><b>Transport Portal</b><small>Transport Division · Trip cards and fleet records</small></span><ArrowUpRight size={16}/></button>
         </div>
         {entryMode !== 'choice' && <form className="stack-form" onSubmit={sendLoginLink} style={{marginTop: '18px'}}><label>Email address<input type="email" required autoComplete="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="you@company.com" /></label><button className="primary full" disabled={!loginEmail.trim() || loginLinkSent}>{loginLinkSent ? 'Sign-in link sent' : 'Send secure sign-in link'}</button><small>Use the email address approved for your account. Staff access is granted only by the owner.</small></form>}
         {error && <p className="error">{error}</p>}
@@ -426,7 +434,7 @@ function App() {
         <header className="topbar"><button className="icon-btn mobile-menu" onClick={() => setMobileNav(true)}><Menu/></button><div className="crumb">Trade Desk <span>/</span> {section === 'staff' ? 'Staff access' : section === 'email' ? 'Email Centre' : active?.label}</div><div className="top-user"><span className="avatar">{(user.name || user.email || 'K').slice(0,1).toUpperCase()}</span><span>{user.name || user.email}</span></div></header>
         <div className="content">
           {error && <div className="alert">{error}<button onClick={() => setError('')}><X size={15}/></button></div>}{notice && <div className="notice">{notice}<button onClick={() => setNotice('')}><X size={14}/></button></div>}
-          {section === 'email' ? <>
+          {section === 'transport' ? <TransportDivision api={api} /> : section === 'email' ? <>
             <div className="page-heading"><div><p className="eyebrow">WORLDWIDE BUSINESS COMMUNICATIONS</p><h1>Email Centre</h1><p className="muted">Manage business correspondence through your connected Gmail account.</p></div>{role === 'owner' && <button className="secondary" onClick={refreshGmailStatus} disabled={gmailBusy}>{gmailBusy ? 'Checking Gmail…' : 'Refresh status'}</button>}</div>
             {role === 'owner' && <section className="panel email-connect-panel">
               <div className="email-connect-icon"><Globe2 size={25}/></div>
