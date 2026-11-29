@@ -419,6 +419,24 @@ function App() {
   if (role === 'denied') return <div className="login-screen"><div className="login-card"><h1>Access could not be verified</h1><p className="muted">{error || 'Please try again.'}</p><button className="primary full" onClick={signOut}>Sign out</button></div></div>;
   if (!role) return <div className="loading-screen">Checking your account permissions…</div>;
 
+  if (section === 'transport' && (role === 'owner' || role === 'staff')) return (
+    <div className="transport-portal-shell" style={{minHeight:'100vh',background:'#f4f6f8',color:'#17212b'}}>
+      <header style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:16,padding:'18px 4vw',background:'#102b3f',color:'#fff',boxShadow:'0 2px 12px rgba(0,0,0,.12)'}}>
+        <div style={{display:'flex',alignItems:'center',gap:14}}>
+          <img src="https://kkinternational.com.pk/assets/kk-globe-logo.png" alt="K.K International" style={{width:46,height:46,objectFit:'contain',background:'#fff',borderRadius:8,padding:4}} />
+          <div><b style={{display:'block',letterSpacing:'.08em'}}>K.K. INTERNATIONAL</b><span style={{fontSize:12,opacity:.8}}>TRANSPORT DIVISION</span></div>
+        </div>
+        <div style={{display:'flex',alignItems:'center',gap:14}}>
+          <span style={{fontSize:13,opacity:.9}}>{user.name || user.email}</span>
+          <button className="secondary" onClick={signOut}><LogOut size={15}/> Sign out</button>
+        </div>
+      </header>
+      <main style={{maxWidth:1440,margin:'0 auto',padding:'28px 4vw 56px'}}>
+        <TransportDivision api={api} />
+      </main>
+    </div>
+  );
+
   if (role === 'customer') return (
     <div className="customer-shell">
       <header className="customer-topbar"><div className="brand"><div className="brand-mark"><img className="brand-logo" src="https://kkinternational.com.pk/assets/kk-globe-logo.png" alt="K.K International logo" /></div><div><b>K.K. INTERNATIONAL</b><small>CUSTOMER PORTAL</small></div></div><div className="top-user"><span>{user.name || user.email}</span><button className="secondary" onClick={signOut}><LogOut size={15}/> Sign out</button></div></header>
