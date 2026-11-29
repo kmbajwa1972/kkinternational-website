@@ -16,7 +16,6 @@ const modules = [
   { key: 'products', label: 'Products', icon: Package },
   { key: 'orders', label: 'Purchase orders', icon: ShoppingCart },
   { key: 'shipments', label: 'Shipments', icon: Ship },
-  { key: 'transport', label: 'Transport Division', icon: Truck },
   { key: 'payments', label: 'Payments', icon: Wallet },
   { key: 'inquiries', label: 'Customer inquiries', icon: FileText },
   { key: 'calculator', label: 'Cost calculator', icon: Calculator },
