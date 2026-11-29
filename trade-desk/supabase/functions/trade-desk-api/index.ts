@@ -35,7 +35,16 @@ function b64url(v:Uint8Array){return b64(v).replace(/\\+/g,'-').replace(/\\//g,'
 function decode64url(v:string){const s=v.replace(/-/g,'+').replace(/_/g,'/');return new TextDecoder().decode(b64bytes(s+'='.repeat((4-s.length%4)%4)));}
 function hdr(h:any[],n:string){return h.find(x=>x.name?.toLowerCase()===n.toLowerCase())?.value||'';}
 function mime(payload:any,type:string):string{if(!payload)return '';if(payload.mimeType===type&&payload.body?.data){try{return decode64url(payload.body.data)}catch{return ''}}for(const p of payload.parts||[]){const v=mime(p,type);if(v)return v}return ''}
-function plainBody(payload:any){const p=mime(payload,'text/plain');if(p)return p;return mime(payload,'text/html').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').trim();}
+function cleanEmailText(value:string){
+ let text=value;
+ const markers=['read in browser','view in browser','privacy policy','if you no longer wish to receive','unsubscribe here','unsubscribe from these emails'];
+ const lower=text.toLowerCase();
+ const positions=markers.map(m=>lower.indexOf(m)).filter(i=>i>=0);
+ if(positions.length) text=text.slice(0,Math.min(...positions));
+ text=text.replace(/copyright\\s+\\d{4}[^\\n]*/gi,'').replace(/\\n{3,}/g,'\\n\\n').trim();
+ return text;
+}
+function plainBody(payload:any){const p=mime(payload,'text/plain');if(p)return cleanEmailText(p);return cleanEmailText(mime(payload,'text/html').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').trim());}
 async function gmailToken(db:any){
  const {data:c,error}=await db.from('gmail_oauth_connections').select('encrypted_refresh_token,iv').eq('id','owner').maybeSingle();
  if(error)throw error;if(!c)throw new Error('Gmail is not connected. Connect Gmail from Email Centre.');
