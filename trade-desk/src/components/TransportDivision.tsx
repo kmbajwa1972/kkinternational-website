@@ -108,14 +108,7 @@ export default function TransportDivision({ api }: { api: any }) {
       profit: items.reduce((s,t) => s + amount(t.freight) - expenseFields.reduce((x,[k]) => x + amount(t[k] as string),0) - amount(t.driverExp),0),
     })).sort((a,b) => b.month.localeCompare(a.month));
   }, [trips]);
-  const dashboardTotals = useMemo(() => ({
-    trips: trips.length,
-    freight: trips.reduce((s,t) => s + amount(t.freight),0),
-    advance: trips.reduce((s,t) => s + amount(t.advance),0),
-    balance: trips.reduce((s,t) => s + amount(t.freight) - amount(t.advance),0),
-    expenses: trips.reduce((s,t) => s + expenseFields.reduce((x,[k]) => x + amount(t[k] as string),0) + amount(t.driverExp),0),
-    profit: trips.reduce((s,t) => s + amount(t.freight) - expenseFields.reduce((x,[k]) => x + amount(t[k] as string),0) - amount(t.driverExp),0),
-  }), [trips]);
+
 
   const update = (key: keyof Trip, value: string) => setForm(old => ({ ...old, [key]: value, ...(key === 'vehicleNo' ? { name: value.trim() || old.name } : {}) }));
   const reset = () => { setForm(blankTrip); setEditingId(''); setError(''); };
@@ -168,17 +161,26 @@ export default function TransportDivision({ api }: { api: any }) {
         <div className="page-heading"><div><p className="eyebrow">TRANSPORT OPERATIONS</p><h1>{activeView === 'dashboard' ? 'Dashboard' : activeView === 'trips' ? 'Trip Cards' : activeView === 'trailers' ? 'Trailer Accounts' : 'Reports'}</h1><p className="muted">Manage each trailer's income, expenses and profit separately.</p></div></div>
         {error && <div className="alert">{error}</div>}{notice && <div className="notice">{notice}<button type="button" onClick={() => setNotice('')}>×</button></div>}
         {activeView === 'dashboard' && <>
-          <section className="transport-kpi-grid">
-            <div><small>Total Trips</small><b>{dashboardTotals.trips}</b></div>
-            <div><small>Freight Income</small><b>{money(dashboardTotals.freight,'PKR')}</b></div>
-            <div><small>Advance Received</small><b>{money(dashboardTotals.advance,'PKR')}</b></div>
-            <div><small>Balance Receivable</small><b>{money(dashboardTotals.balance,'PKR')}</b></div>
-            <div><small>Total Expenses</small><b>{money(dashboardTotals.expenses,'PKR')}</b></div>
-            <div className="transport-kpi-profit"><small>Net Profit</small><b>{money(dashboardTotals.profit,'PKR')}</b></div>
-          </section>
-          <section className="panel transport-dashboard-shortcuts">
-            <div><b>Trailer-wise accounts</b><p className="muted">Open each trailer's separate income, expense and profit summary.</p></div>
-            <button type="button" className="primary" onClick={() => setActiveView('trailers')}>View Trailer Accounts <Truck size={15}/></button>
+          <section className="transport-dashboard">
+            <div className="transport-dashboard-heading">
+              <div><p className="eyebrow">SEPARATE FINANCIAL ACCOUNTS</p><h2>Trailer-wise Overview</h2><p className="muted">Each trailer is shown independently. No brother's income or expenses are combined with the other's.</p></div>
+              <button type="button" className="primary" onClick={() => setActiveView('trips')}><Save size={15}/> Add Trip Card</button>
+            </div>
+            {loading && !trips.length ? <div className="empty-state">Loading trailer accounts…</div> : trailerSummaries.length ? <div className="transport-trailer-grid">
+              {trailerSummaries.map(trailer => <article className="transport-trailer-card" key={trailer.vehicleNo}>
+                <div className="transport-trailer-card-head"><div><span className="transport-label">TRAILER ACCOUNT</span><h3>{trailer.vehicleNo}</h3></div><span className="transport-trip-count">{trailer.items.length} {trailer.items.length === 1 ? 'trip' : 'trips'}</span></div>
+                {trailer.totals.map(total => <div className="transport-currency-block" key={total.currency}>
+                  <div className="transport-currency-title">PKR <span>{total.trips} trips</span></div>
+                  <div className="transport-metric-grid">
+                    <div><small>Freight Income</small><b>{money(total.freight,'PKR')}</b></div>
+                    <div><small>Advance Received</small><b>{money(total.advance,'PKR')}</b></div>
+                    <div><small>Balance Receivable</small><b>{money(total.balance,'PKR')}</b></div>
+                    <div><small>Total Expenses</small><b>{money(total.expenses,'PKR')}</b></div>
+                    <div className="profit-metric"><small>Net Profit</small><b>{money(total.profit,'PKR')}</b></div>
+                  </div>
+                </div>)}
+              </article>)}
+            </div> : <div className="empty-state transport-dashboard-empty">No trailer trip records found.</div>}
           </section>
           <section className="panel transport-trip-list">
             <div className="panel-head"><div><p className="eyebrow">LATEST RECORDS</p><h2>Recent Trips</h2></div><button type="button" className="secondary" onClick={() => setActiveView('trips')}>Open Trip Cards</button></div>
@@ -190,7 +192,7 @@ export default function TransportDivision({ api }: { api: any }) {
               <section className="transport-dashboard">
       <div className="transport-dashboard-heading">
         <div><p className="eyebrow">LIVE FINANCIAL OVERVIEW</p><h2>Trailer-wise Dashboard</h2><p className="muted">Each trailer has an independent income, expense and profit account. Figures update automatically from saved trip cards.</p></div>
-        <button type="button" className="primary" onClick={() => document.getElementById('transport-trip-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><Save size={15}/> Add Trip Card</button>
+        <button type="button" className="primary" onClick={() => setActiveView('trips')}><Save size={15}/> Add Trip Card</button>
       </div>
       {loading && !trips.length ? <div className="empty-state">Loading trailer accounts…</div> : trailerSummaries.length ? <div className="transport-trailer-grid">
         {trailerSummaries.map(trailer => <article className="transport-trailer-card" key={trailer.vehicleNo}>
