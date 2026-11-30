@@ -547,7 +547,7 @@ function App() {
         </div>
       </header>
       <main style={{maxWidth:1440,margin:'0 auto',padding:'28px 4vw 56px'}}>
-        <TransportDivision api={api} />
+        <TransportDivision api={api} role={role} email={user.email || ''} />
       </main>
     </div>
   );
