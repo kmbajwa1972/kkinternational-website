@@ -127,3 +127,40 @@
 .transport-dashboard-note svg{flex:0 0 auto;color:#638b72}
 .transport-dashboard-empty{background:#fff;border:1px solid #e8edef;border-radius:12px}
 @media(max-width:800px){.transport-trailer-grid{grid-template-columns:1fr}.transport-dashboard-heading{align-items:flex-start;flex-direction:column}.transport-dashboard-heading .primary{width:100%;justify-content:center}}
+
+
+/* Transport portal application shell and sidebar navigation */
+.transport-layout{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr);background:#f4f6f8}
+.transport-sidebar{position:sticky;top:0;height:100vh;background:#102b3f;color:#e7eef1;padding:22px 15px;display:flex;flex-direction:column;gap:7px}
+.transport-sidebar-brand{display:flex;align-items:center;gap:11px;padding:4px 8px 25px;border-bottom:1px solid #ffffff1c;margin-bottom:16px}
+.transport-brand-mark{width:38px;height:38px;border-radius:9px;background:#fff;color:#17394c;display:grid;place-items:center}
+.transport-sidebar-brand b,.transport-sidebar-brand small{display:block}
+.transport-sidebar-brand b{font:800 10px Manrope,sans-serif;letter-spacing:.07em;color:#fff}
+.transport-sidebar-brand small{font-size:9px;letter-spacing:.11em;color:#c5d2d8;margin-top:5px}
+.transport-nav-label{font-size:9px;letter-spacing:.14em;font-weight:800;color:#8ea5b1;padding:5px 11px 8px}
+.transport-nav-item{display:flex;align-items:center;gap:11px;width:100%;padding:12px 11px;border:0;border-radius:8px;background:transparent;color:#c4d1d7;text-align:left;font:600 11px 'DM Sans',sans-serif;cursor:pointer}
+.transport-nav-item svg{color:#b9a276}
+.transport-nav-item:hover,.transport-nav-item.active{background:#24485c;color:#fff}
+.transport-nav-item.active{box-shadow:inset 3px 0 #c8a96a}
+.transport-sidebar-foot{margin-top:auto;padding:13px 10px;border-top:1px solid #ffffff1c;color:#9eb2bc;font-size:9px;line-height:1.6}
+.transport-main{min-width:0}
+.transport-topbar{height:72px;display:flex;align-items:center;justify-content:space-between;gap:15px;padding:0 30px;background:#fff;border-bottom:1px solid #e7edef}
+.transport-topbar-kicker{display:block;font-size:8px;letter-spacing:.13em;color:#9a8050;font-weight:800;margin-bottom:4px}
+.transport-topbar b{font:800 15px Manrope,sans-serif;color:#234354}
+.transport-content{max-width:1500px;margin:0 auto;padding:26px 30px 48px;display:grid;gap:17px}
+.transport-content .page-heading{margin-bottom:0}
+.transport-content .page-heading h1{font:800 25px Manrope,sans-serif;color:#1d3d4d;margin:5px 0}
+.transport-kpi-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.transport-kpi-grid>div{min-width:0;background:#fff;border:1px solid #e7edef;border-radius:10px;padding:16px 17px;display:grid;gap:8px}
+.transport-kpi-grid small{font-size:10px;color:#84939a}
+.transport-kpi-grid b{font:800 17px Manrope,sans-serif;color:#234354;overflow-wrap:anywhere}
+.transport-kpi-grid .transport-kpi-profit{background:#17394c;border-color:#17394c}
+.transport-kpi-grid .transport-kpi-profit small{color:#c2d0d6}
+.transport-kpi-grid .transport-kpi-profit b{color:#fff}
+.transport-dashboard-shortcuts{display:flex;align-items:center;justify-content:space-between;gap:15px}
+.transport-dashboard-shortcuts p{margin:5px 0 0}
+.transport-dashboard-shortcuts .primary{white-space:nowrap}
+.transport-content .transport-dashboard{margin:0}
+.transport-content .transport-form,.transport-content .transport-trip-list{padding:20px}
+@media(max-width:900px){.transport-layout{grid-template-columns:205px minmax(0,1fr)}.transport-content{padding:22px 18px}.transport-topbar{padding:0 18px}.transport-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.transport-layout{grid-template-columns:1fr}.transport-sidebar{position:relative;height:auto;padding:12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.transport-sidebar-brand{grid-column:1/-1;padding:4px 5px 12px;margin:0 0 4px}.transport-nav-label,.transport-sidebar-foot{display:none}.transport-nav-item{justify-content:center;flex-direction:column;gap:5px;padding:9px 3px;font-size:9px}.transport-nav-item.active{box-shadow:inset 0 -3px #c8a96a}.transport-topbar{height:60px;padding:0 14px}.transport-content{padding:18px 12px 35px}.transport-kpi-grid{gap:8px}.transport-kpi-grid>div{padding:12px}.transport-kpi-grid b{font-size:13px}.transport-dashboard-shortcuts{align-items:flex-start;flex-direction:column}.transport-dashboard-shortcuts .primary{width:100%;justify-content:center}}
