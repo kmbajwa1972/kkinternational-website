@@ -66,6 +66,35 @@ export default function TransportDivision({ api }: { api: any }) {
   const balance = amount(form.freight) - amount(form.advance);
   const profit = amount(form.freight) - totalExpense;
 
+  // Build independent financial summaries from the saved trip cards.
+  // Existing cards are grouped by their actual trailer registration number.
+  const trailerSummaries = useMemo(() => {
+    const groups = new Map<string, Trip[]>();
+    trips.forEach(trip => {
+      const vehicleNo = (trip.vehicleNo || '').trim();
+      if (!vehicleNo) return;
+      const key = vehicleNo.toUpperCase();
+      groups.set(key, [...(groups.get(key) || []), trip]);
+    });
+    return Array.from(groups.entries()).map(([vehicleNo, items]) => {
+      const currencies = Array.from(new Set(items.map(t => t.currency || 'PKR')));
+      const totals = currencies.map(currency => {
+        const matching = items.filter(t => (t.currency || 'PKR') === currency);
+        const total = (t: Trip) => expenseFields.reduce((sum, [key]) => sum + amount(t[key] as string), 0) + amount(t.driverExp);
+        return {
+          currency,
+          trips: matching.length,
+          freight: matching.reduce((sum, t) => sum + amount(t.freight), 0),
+          advance: matching.reduce((sum, t) => sum + amount(t.advance), 0),
+          balance: matching.reduce((sum, t) => sum + (amount(t.freight) - amount(t.advance)), 0),
+          expenses: matching.reduce((sum, t) => sum + total(t), 0),
+          profit: matching.reduce((sum, t) => sum + amount(t.freight) - total(t), 0),
+        };
+      });
+      return { vehicleNo, items, totals };
+    }).sort((a, b) => a.vehicleNo.localeCompare(b.vehicleNo));
+  }, [trips]);
+
   const update = (key: keyof Trip, value: string) => setForm(old => ({ ...old, [key]: value, ...(key === 'vehicleNo' ? { name: value.trim() || old.name } : {}) }));
   const reset = () => { setForm(blankTrip); setEditingId(''); setError(''); };
   const save = async (e: React.FormEvent) => {
@@ -101,7 +130,30 @@ export default function TransportDivision({ api }: { api: any }) {
   return <div className="transport-division">
     <div className="page-heading"><div><p className="eyebrow">K.K. INTERNATIONAL · FLEET OPERATIONS</p><h1>Transport Division</h1><p className="muted">Trip cards and expense records for K.K. International's own trailers.</p></div><button type="button" className="secondary" onClick={loadTrips} disabled={loading}><ClipboardList size={15}/> Refresh trips</button></div>
     {error && <div className="alert">{error}</div>}{notice && <div className="notice">{notice}<button type="button" onClick={() => setNotice('')}>×</button></div>}
-    <form className="panel transport-form" onSubmit={save}>
+    <section className="transport-dashboard">
+      <div className="transport-dashboard-heading">
+        <div><p className="eyebrow">LIVE FINANCIAL OVERVIEW</p><h2>Trailer-wise Dashboard</h2><p className="muted">Each trailer has an independent income, expense and profit account. Figures update automatically from saved trip cards.</p></div>
+        <button type="button" className="primary" onClick={() => document.getElementById('transport-trip-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><Save size={15}/> Add Trip Card</button>
+      </div>
+      {loading && !trips.length ? <div className="empty-state">Loading trailer accounts…</div> : trailerSummaries.length ? <div className="transport-trailer-grid">
+        {trailerSummaries.map(trailer => <article className="transport-trailer-card" key={trailer.vehicleNo}>
+          <div className="transport-trailer-card-head"><div><span className="transport-label">TRAILER ACCOUNT</span><h3>{trailer.vehicleNo}</h3></div><span className="transport-trip-count">{trailer.items.length} {trailer.items.length === 1 ? 'trip' : 'trips'}</span></div>
+          {trailer.totals.map(total => <div className="transport-currency-block" key={total.currency}>
+            <div className="transport-currency-title">{total.currency} <span>{total.trips} trips</span></div>
+            <div className="transport-metric-grid">
+              <div><small>Freight Income</small><b>{money(total.freight,total.currency)}</b></div>
+              <div><small>Advance Received</small><b>{money(total.advance,total.currency)}</b></div>
+              <div><small>Balance Receivable</small><b>{money(total.balance,total.currency)}</b></div>
+              <div><small>Total Expenses</small><b>{money(total.expenses,total.currency)}</b></div>
+              <div className="profit-metric"><small>Net Profit</small><b>{money(total.profit,total.currency)}</b></div>
+            </div>
+          </div>)}
+          <div className="transport-trailer-footer">Latest trip: {trailer.items.map(t => t.loadingDate).filter(Boolean).sort().reverse()[0] || 'Date not entered'}</div>
+        </article>)}
+      </div> : <div className="empty-state transport-dashboard-empty"><div className="empty-icon"><Truck size={22}/></div><b>No trailer accounts found yet</b><p>Existing trip cards will appear here automatically once they contain a Trailer No. Save a trip card to create the first account.</p></div>}
+      <div className="transport-dashboard-note"><CheckCircle2 size={15}/> Trailer accounts are kept separate by registration number. PKR and USD figures are displayed separately and are never added together.</div>
+    </section>
+    <form id="transport-trip-form" className="panel transport-form" onSubmit={save}>
       <div className="panel-head"><div><p className="eyebrow">TRIP RECORD</p><h2>{editingId ? 'Edit Trip Card' : 'New Trip Card'}</h2><p className="muted">Enter vehicle, route, dates and trip expenses.</p></div><span className="status">Internal fleet only</span></div>
       <div className="transport-section-title"><Truck size={17}/> Trip Details</div>
       <div className="form-grid">
