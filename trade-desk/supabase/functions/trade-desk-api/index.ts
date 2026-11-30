@@ -12,7 +12,7 @@ const json = (data: unknown, status = 200) =>
 const fail = (message: string, status = 400) => json({ error: message }, status);
 
 const OWNER_EMAIL = 'kmbajwa1972@gmail.com';
-const RECORD_TYPES = new Set(['suppliers', 'buyers', 'products', 'orders', 'shipments', 'payments']);
+const RECORD_TYPES = new Set(['suppliers', 'buyers', 'products', 'orders', 'shipments', 'payments', 'transport_trips']);
 
 function toInquiry(row: Record<string, any>) {
   return {
@@ -254,6 +254,18 @@ Deno.serve(async (req: Request) => {
       }).select('*').single();
       if (error) return fail(error.message, 400);
       return json({ id: data.id, ...data.data, createdAt: data.created_at, updatedAt: data.updated_at }, 201);
+    }
+    if (method === 'PUT') {
+      const id = path.split('/')[4];
+      if (!id) return fail('Record reference is required.');
+      const name = String(body.name || '').trim();
+      if (!name) return fail('Name or reference is required.');
+      const { data, error } = await supabase.from('trade_records').update({
+        data: { ...body, name, updatedBy: email },
+      }).eq('record_type', kind).eq('id', id).select('*').maybeSingle();
+      if (error) return fail(error.message, 400);
+      if (!data) return fail('Record not found.', 404);
+      return json({ id: data.id, ...data.data, createdAt: data.created_at, updatedAt: data.updated_at });
     }
     if (method === 'DELETE') {
       const id = path.split('/')[4];
