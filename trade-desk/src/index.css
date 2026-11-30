@@ -164,3 +164,19 @@
 .transport-content .transport-form,.transport-content .transport-trip-list{padding:20px}
 @media(max-width:900px){.transport-layout{grid-template-columns:205px minmax(0,1fr)}.transport-content{padding:22px 18px}.transport-topbar{padding:0 18px}.transport-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.transport-layout{grid-template-columns:1fr}.transport-sidebar{position:relative;height:auto;padding:12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.transport-sidebar-brand{grid-column:1/-1;padding:4px 5px 12px;margin:0 0 4px}.transport-nav-label,.transport-sidebar-foot{display:none}.transport-nav-item{justify-content:center;flex-direction:column;gap:5px;padding:9px 3px;font-size:9px}.transport-nav-item.active{box-shadow:inset 0 -3px #c8a96a}.transport-topbar{height:60px;padding:0 14px}.transport-content{padding:18px 12px 35px}.transport-kpi-grid{gap:8px}.transport-kpi-grid>div{padding:12px}.transport-kpi-grid b{font-size:13px}.transport-dashboard-shortcuts{align-items:flex-start;flex-direction:column}.transport-dashboard-shortcuts .primary{width:100%;justify-content:center}}
+
+
+/* Trailer account lookup and period filters */
+.transport-trailer-lookup{display:grid;gap:16px}
+.transport-trailer-search{display:flex;align-items:flex-end;gap:12px;max-width:720px}
+.transport-trailer-search label{display:grid;gap:7px;flex:1;color:#63747d;font-size:11px;font-weight:700}
+.transport-trailer-search input{width:100%;border:1px solid #dfe6e8;border-radius:7px;padding:11px 12px;color:#284452;background:#fff;font-size:12px}
+.transport-opened-trailer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 0 5px;border-top:1px solid #edf0f1}
+.transport-opened-trailer-head h3{font:800 18px Manrope,sans-serif;color:#234354;margin:5px 0 0}
+.transport-period-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.transport-period-picker>span{font-size:11px;color:#63747d;font-weight:700;margin-right:5px}
+.transport-period-picker button{border:1px solid #dfe6e8;background:#fff;color:#60727c;border-radius:8px;padding:9px 14px;font-size:11px;font-weight:700;cursor:pointer}
+.transport-period-picker button.active{background:#17394c;border-color:#17394c;color:#fff}
+.transport-trailer-lookup .transport-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.transport-trailer-lookup .transport-trip-list{padding:0;border:0;box-shadow:none}
+@media(max-width:650px){.transport-trailer-search{align-items:stretch;flex-direction:column}.transport-trailer-search .primary{justify-content:center}.transport-trailer-lookup .transport-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.transport-opened-trailer-head{align-items:flex-start;flex-direction:column}}
