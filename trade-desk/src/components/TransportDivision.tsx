@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardList, Printer, Save, Truck } from 'lucide-react';
+import { BarChart3, CheckCircle2, ClipboardList, LayoutDashboard, Printer, Receipt, Save, Truck } from 'lucide-react';
 
 type Trip = {
   id?: string;
@@ -49,6 +49,7 @@ export default function TransportDivision({ api }: { api: any }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [activeView, setActiveView] = useState('dashboard');
 
   const loadTrips = async () => {
     setLoading(true); setError('');
@@ -91,6 +92,31 @@ export default function TransportDivision({ api }: { api: any }) {
     }).sort((a, b) => a.vehicleNo.localeCompare(b.vehicleNo));
   }, [trips]);
 
+
+  const reportMonths = useMemo(() => {
+    const months = new Map<string, Trip[]>();
+    trips.forEach(t => {
+      const date = t.loadingDate || t.createdAt || '';
+      const key = date.length >= 7 ? date.slice(0, 7) : 'Undated';
+      months.set(key, [...(months.get(key) || []), t]);
+    });
+    return Array.from(months.entries()).map(([month, items]) => ({
+      month,
+      trips: items.length,
+      freight: items.reduce((s,t) => s + amount(t.freight), 0),
+      expenses: items.reduce((s,t) => s + expenseFields.reduce((x,[k]) => x + amount(t[k] as string),0) + amount(t.driverExp),0),
+      profit: items.reduce((s,t) => s + amount(t.freight) - expenseFields.reduce((x,[k]) => x + amount(t[k] as string),0) - amount(t.driverExp),0),
+    })).sort((a,b) => b.month.localeCompare(a.month));
+  }, [trips]);
+  const dashboardTotals = useMemo(() => ({
+    trips: trips.length,
+    freight: trips.reduce((s,t) => s + amount(t.freight),0),
+    advance: trips.reduce((s,t) => s + amount(t.advance),0),
+    balance: trips.reduce((s,t) => s + amount(t.freight) - amount(t.advance),0),
+    expenses: trips.reduce((s,t) => s + expenseFields.reduce((x,[k]) => x + amount(t[k] as string),0) + amount(t.driverExp),0),
+    profit: trips.reduce((s,t) => s + amount(t.freight) - expenseFields.reduce((x,[k]) => x + amount(t[k] as string),0) - amount(t.driverExp),0),
+  }), [trips]);
+
   const update = (key: keyof Trip, value: string) => setForm(old => ({ ...old, [key]: value, ...(key === 'vehicleNo' ? { name: value.trim() || old.name } : {}) }));
   const reset = () => { setForm(blankTrip); setEditingId(''); setError(''); };
   const save = async (e: React.FormEvent) => {
@@ -123,10 +149,45 @@ export default function TransportDivision({ api }: { api: any }) {
   };
   const print = (trip: Trip) => { setSelected(trip); window.setTimeout(() => window.print(), 100); };
 
-  return <div className="transport-division">
-    <div className="page-heading"><div><p className="eyebrow">K.K. INTERNATIONAL · FLEET OPERATIONS</p><h1>Transport Division</h1><p className="muted">Trip cards and expense records for K.K. International's own trailers.</p></div><button type="button" className="secondary" onClick={loadTrips} disabled={loading}><ClipboardList size={15}/> Refresh trips</button></div>
-    {error && <div className="alert">{error}</div>}{notice && <div className="notice">{notice}<button type="button" onClick={() => setNotice('')}>×</button></div>}
-    <section className="transport-dashboard">
+  return <div className="transport-layout">
+    <aside className="transport-sidebar">
+      <div className="transport-sidebar-brand"><div className="transport-brand-mark"><Truck size={22}/></div><div><b>K.K. INTERNATIONAL</b><small>TRANSPORT DIVISION</small></div></div>
+      <div className="transport-nav-label">WORKSPACE</div>
+      <button type="button" className={activeView === 'dashboard' ? 'transport-nav-item active' : 'transport-nav-item'} onClick={() => setActiveView('dashboard')}><LayoutDashboard size={17}/> Dashboard</button>
+      <button type="button" className={activeView === 'trips' ? 'transport-nav-item active' : 'transport-nav-item'} onClick={() => setActiveView('trips')}><ClipboardList size={17}/> Trip Cards</button>
+      <button type="button" className={activeView === 'trailers' ? 'transport-nav-item active' : 'transport-nav-item'} onClick={() => setActiveView('trailers')}><Truck size={17}/> Trailer Accounts</button>
+      <button type="button" className={activeView === 'reports' ? 'transport-nav-item active' : 'transport-nav-item'} onClick={() => setActiveView('reports')}><BarChart3 size={17}/> Reports</button>
+      <div className="transport-sidebar-foot"><span>Separate accounts by trailer number</span></div>
+    </aside>
+    <main className="transport-main">
+      <div className="transport-topbar">
+        <div><span className="transport-topbar-kicker">K.K. INTERNATIONAL</span><b>{activeView === 'dashboard' ? 'Transport Dashboard' : activeView === 'trips' ? 'Trip Card Management' : activeView === 'trailers' ? 'Trailer Accounts' : 'Transport Reports'}</b></div>
+        <button type="button" className="secondary" onClick={loadTrips} disabled={loading}><ClipboardList size={15}/> Refresh</button>
+      </div>
+      <div className="transport-content">
+        <div className="page-heading"><div><p className="eyebrow">TRANSPORT OPERATIONS</p><h1>{activeView === 'dashboard' ? 'Dashboard' : activeView === 'trips' ? 'Trip Cards' : activeView === 'trailers' ? 'Trailer Accounts' : 'Reports'}</h1><p className="muted">Manage each trailer's income, expenses and profit separately.</p></div></div>
+        {error && <div className="alert">{error}</div>}{notice && <div className="notice">{notice}<button type="button" onClick={() => setNotice('')}>×</button></div>}
+        {activeView === 'dashboard' && <>
+          <section className="transport-kpi-grid">
+            <div><small>Total Trips</small><b>{dashboardTotals.trips}</b></div>
+            <div><small>Freight Income</small><b>{money(dashboardTotals.freight,'PKR')}</b></div>
+            <div><small>Advance Received</small><b>{money(dashboardTotals.advance,'PKR')}</b></div>
+            <div><small>Balance Receivable</small><b>{money(dashboardTotals.balance,'PKR')}</b></div>
+            <div><small>Total Expenses</small><b>{money(dashboardTotals.expenses,'PKR')}</b></div>
+            <div className="transport-kpi-profit"><small>Net Profit</small><b>{money(dashboardTotals.profit,'PKR')}</b></div>
+          </section>
+          <section className="panel transport-dashboard-shortcuts">
+            <div><b>Trailer-wise accounts</b><p className="muted">Open each trailer's separate income, expense and profit summary.</p></div>
+            <button type="button" className="primary" onClick={() => setActiveView('trailers')}>View Trailer Accounts <Truck size={15}/></button>
+          </section>
+          <section className="panel transport-trip-list">
+            <div className="panel-head"><div><p className="eyebrow">LATEST RECORDS</p><h2>Recent Trips</h2></div><button type="button" className="secondary" onClick={() => setActiveView('trips')}>Open Trip Cards</button></div>
+            
+            {trips.length ? <div className="table-wrap"><table><thead><tr><th>Trailer No.</th><th>Loading Date</th><th>Route</th><th>Freight</th><th>Profit</th></tr></thead><tbody>{[...trips].sort((a,b) => (b.loadingDate || '').localeCompare(a.loadingDate || '')).slice(0,8).map(t=><tr key={t.id}><td><b>{t.vehicleNo || 'Unassigned'}</b></td><td>{t.loadingDate || '—'}</td><td>{t.route || '—'}</td><td>{money(amount(t.freight),'PKR')}</td><td>{money(amount(t.profit),'PKR')}</td></tr>)}</tbody></table></div> : <div className="empty-state">No saved trip cards yet.</div>}
+          </section>
+        </>}
+        {activeView === 'trailers' && <>
+              <section className="transport-dashboard">
       <div className="transport-dashboard-heading">
         <div><p className="eyebrow">LIVE FINANCIAL OVERVIEW</p><h2>Trailer-wise Dashboard</h2><p className="muted">Each trailer has an independent income, expense and profit account. Figures update automatically from saved trip cards.</p></div>
         <button type="button" className="primary" onClick={() => document.getElementById('transport-trip-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><Save size={15}/> Add Trip Card</button>
@@ -149,7 +210,9 @@ export default function TransportDivision({ api }: { api: any }) {
       </div> : <div className="empty-state transport-dashboard-empty"><div className="empty-icon"><Truck size={22}/></div><b>No trailer accounts found yet</b><p>Existing trip cards will appear here automatically once they contain a Trailer No. Save a trip card to create the first account.</p></div>}
       <div className="transport-dashboard-note"><CheckCircle2 size={15}/> Trailer accounts are kept separate by registration number. All dashboard financial figures are displayed in PKR.</div>
     </section>
-    <form id="transport-trip-form" className="panel transport-form" onSubmit={save}>
+        </>}
+        {activeView === 'trips' && <>
+              <form id="transport-trip-form" className="panel transport-form" onSubmit={save}>
       <div className="panel-head"><div><p className="eyebrow">TRIP RECORD</p><h2>{editingId ? 'Edit Trip Card' : 'New Trip Card'}</h2><p className="muted">Enter vehicle, route, dates and trip expenses.</p></div><span className="status">Internal fleet only</span></div>
       <div className="transport-section-title"><Truck size={17}/> Trip Details</div>
       <div className="form-grid">
@@ -176,10 +239,17 @@ export default function TransportDivision({ api }: { api: any }) {
       <label className="transport-notes">Notes<textarea rows={2} value={form.notes} onChange={e=>update('notes',e.target.value)} placeholder="Optional trip notes"/></label>
       <div className="modal-actions"><button type="button" className="secondary" onClick={reset}>Clear</button><button className="primary" disabled={loading}><Save size={16}/>{loading ? 'Saving…' : editingId ? 'Update Trip Card' : 'Save Card'}</button></div>
     </form>
-    <section className="panel transport-trip-list">
+              <section className="panel transport-trip-list">
       <div className="panel-head"><div><p className="eyebrow">FLEET HISTORY</p><h2>Saved Trip Cards</h2><p className="muted">Review, edit or print previously saved trips.</p></div><span className="status">{trips.length} trips</span></div>
       {loading && !trips.length ? <div className="empty-state">Loading trip cards…</div> : trips.length ? <div className="table-wrap"><table><thead><tr><th>Vehicle No.</th><th>Loading Date</th><th>Return Date</th><th>Route / Station</th><th>Weight</th><th>Freight</th><th>Profit</th><th>Actions</th></tr></thead><tbody>{trips.map(t=><tr key={t.id}><td><b>{t.vehicleNo}</b></td><td>{t.loadingDate || '—'}</td><td>{t.returnDate || '—'}</td><td>{t.route || '—'}</td><td>{t.weight || '—'}</td><td>{money(amount(t.freight),t.currency || 'PKR')}</td><td>{money(amount(t.profit),t.currency || 'PKR')}</td><td><div className="transport-row-actions"><button type="button" className="secondary" onClick={()=>edit(t)}>Edit</button><button type="button" className="secondary" onClick={()=>print(t)}><Printer size={14}/> Print</button><button type="button" className="delete-btn" onClick={()=>remove(t)}>Delete</button></div></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon"><Truck size={22}/></div><b>No trip cards yet</b><p>Save the first trip card above to start the fleet record.</p></div>}
     </section>
-    {selected && <div className="transport-print-only"><div className="transport-print-head"><h1>K.K. INTERNATIONAL</h1><h2>TRANSPORT DIVISION · TRIP CARD</h2></div><div className="transport-print-grid"><div><b>Vehicle No.</b><span>{selected.vehicleNo}</span></div><div><b>Loading Date</b><span>{selected.loadingDate || '—'}</span></div><div><b>Return Date</b><span>{selected.returnDate || '—'}</span></div><div><b>Route / Station</b><span>{selected.route || '—'}</span></div><div><b>Weight</b><span>{selected.weight || '—'}</span></div></div><h3>Expense Details</h3><table><tbody>{expenseFields.map(([key,label])=><tr key={key}><td>{label}</td><td>{money(amount(selected[key] as string),selected.currency)}</td></tr>)}<tr><td>Driver Exp</td><td>{money(amount(selected.driverExp),selected.currency)}</td></tr><tr><th>Total Expense</th><th>{money(amount(selected.totalExpense),selected.currency)}</th></tr></tbody></table><h3>Financial Summary</h3><table><tbody><tr><td>Freight</td><td>{money(amount(selected.freight),selected.currency)}</td></tr><tr><td>Advance</td><td>{money(amount(selected.advance),selected.currency)}</td></tr><tr><td>Balance</td><td>{money(amount(selected.balance),selected.currency)}</td></tr><tr><th>Profit</th><th>{money(amount(selected.profit),selected.currency)}</th></tr></tbody></table><p>{selected.notes || ''}</p></div>}
+        </>}
+        {activeView === 'reports' && <section className="panel transport-trip-list">
+          <div className="panel-head"><div><p className="eyebrow">MONTHLY PERFORMANCE</p><h2>Income & Expense Reports</h2><p className="muted">Monthly figures calculated from saved trip cards, in PKR.</p></div></div>
+          {reportMonths.length ? <div className="table-wrap"><table><thead><tr><th>Month</th><th>Trips</th><th>Freight Income</th><th>Total Expenses</th><th>Net Profit</th></tr></thead><tbody>{reportMonths.map(row=><tr key={row.month}><td><b>{row.month}</b></td><td>{row.trips}</td><td>{money(row.freight,'PKR')}</td><td>{money(row.expenses,'PKR')}</td><td>{money(row.profit,'PKR')}</td></tr>)}</tbody></table></div> : <div className="empty-state">No trip records available for reporting.</div>}
+        </section>}
+      </div>
+    </main>
+        {selected && <div className="transport-print-only"><div className="transport-print-head"><h1>K.K. INTERNATIONAL</h1><h2>TRANSPORT DIVISION · TRIP CARD</h2></div><div className="transport-print-grid"><div><b>Vehicle No.</b><span>{selected.vehicleNo}</span></div><div><b>Loading Date</b><span>{selected.loadingDate || '—'}</span></div><div><b>Return Date</b><span>{selected.returnDate || '—'}</span></div><div><b>Route / Station</b><span>{selected.route || '—'}</span></div><div><b>Weight</b><span>{selected.weight || '—'}</span></div></div><h3>Expense Details</h3><table><tbody>{expenseFields.map(([key,label])=><tr key={key}><td>{label}</td><td>{money(amount(selected[key] as string),selected.currency)}</td></tr>)}<tr><td>Driver Exp</td><td>{money(amount(selected.driverExp),selected.currency)}</td></tr><tr><th>Total Expense</th><th>{money(amount(selected.totalExpense),selected.currency)}</th></tr></tbody></table><h3>Financial Summary</h3><table><tbody><tr><td>Freight</td><td>{money(amount(selected.freight),selected.currency)}</td></tr><tr><td>Advance</td><td>{money(amount(selected.advance),selected.currency)}</td></tr><tr><td>Balance</td><td>{money(amount(selected.balance),selected.currency)}</td></tr><tr><th>Profit</th><th>{money(amount(selected.profit),selected.currency)}</th></tr></tbody></table><p>{selected.notes || ''}</p></div>}
   </div>;
 }
