@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, CheckCircle2, ClipboardList, LayoutDashboard, Printer, Receipt, Save, Truck } from 'lucide-react';
+import { BarChart3, CheckCircle2, ClipboardList, LayoutDashboard, Printer, Receipt, Save, Truck, Users } from 'lucide-react';
 
 type Trip = {
   id?: string;
