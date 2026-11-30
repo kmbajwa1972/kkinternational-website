@@ -43,6 +43,8 @@ function App() {
   const [form, setForm] = useState(emptyForm);
   const [importTab, setImportTab] = useState('import_purchases');
   const [importForm, setImportForm] = useState({});
+  const [paymentTab, setPaymentTab] = useState('register');
+  const [paymentForm, setPaymentForm] = useState({ category:'Import purchase', sourceKey:'', party:'', amount:'', currency:'PKR', date:new Date().toISOString().slice(0,10), method:'Bank', bankReference:'', notes:'' });
   const [mobileNav, setMobileNav] = useState(false);
   const [staffEmail, setStaffEmail] = useState('');
   const [inquiryDraft, setInquiryDraft] = useState({ customerName: '', company: '', product: '', quantity: '', destination: '', message: '' });
@@ -292,6 +294,30 @@ function App() {
   const localSaleTotalPKR = Number(importForm.quantity || 0) * Number(importForm.unitPricePKR || 0);
   const localSaleReceivedPKR = Number(importForm.receivedPKR || 0);
   const localSaleBalancePKR = localSaleTotalPKR - localSaleReceivedPKR;
+  const paymentLedger = records.payments || [];
+  const linkedPaymentTotal = (type, id) => paymentLedger.filter(p => p.sourceType === type && String(p.sourceId) === String(id)).reduce((sum,p) => sum + Number(p.amount || 0), 0);
+  const paymentObligations = useMemo(() => {
+    const payables = [];
+    (records.import_purchases || []).forEach(item => {
+      const total = Number(item.bankPkrAmount || 0), paid = linkedPaymentTotal('import_purchases', item.id);
+      if (total > 0) payables.push({ key:'import_purchases:'+item.id, sourceType:'import_purchases', sourceId:item.id, category:'Import purchase', direction:'outgoing', party:item.supplier||'Supplier not specified', reference:item.name||'Import purchase', currency:'PKR', total, paid, balance:Math.max(0,total-paid) });
+    });
+    (records.import_expenses || []).forEach(item => {
+      const total = Number(item.totalExpensesPKR ?? item.amountPKR ?? 0), paid = linkedPaymentTotal('import_expenses', item.id);
+      if (total > 0) {
+        const purchase = (records.import_purchases || []).find(p => String(p.name||'').trim().toLowerCase() === String(item.purchaseRef||item.name||'').trim().toLowerCase());
+        payables.push({ key:'import_expenses:'+item.id, sourceType:'import_expenses', sourceId:item.id, category:'Import expense', direction:'outgoing', party:purchase?.supplier||'Service provider / expense', reference:item.purchaseRef||item.name||'Import expense', currency:'PKR', total, paid, balance:Math.max(0,total-paid) });
+      }
+    });
+    const receivables = [];
+    (records.local_sales || []).forEach(item => {
+      const total=Number(item.amountPKR||0), ledgerReceived=linkedPaymentTotal('local_sales',item.id);
+      const openingReceived=Math.max(0,Number(item.receivedPKR||0)-ledgerReceived), received=openingReceived+ledgerReceived;
+      if(total>0) receivables.push({key:'local_sales:'+item.id,sourceType:'local_sales',sourceId:item.id,category:'Local sale',direction:'incoming',party:item.buyer||'Buyer not specified',reference:item.name||'Sales invoice',currency:'PKR',total,paid:received,balance:Math.max(0,total-received)});
+    });
+    return {payables,receivables};
+  }, [records]);
+  const paymentSourceOptions = [...paymentObligations.payables,...paymentObligations.receivables].filter(x=>x.balance>0);
   const reportData = useMemo(() => {
     const now = new Date();
     let start;
@@ -350,6 +376,24 @@ function App() {
     finally { setLoading(false); }
   };
 
+  const savePayment = async e => {
+    e.preventDefault(); setLoading(true); setError('');
+    const source=paymentSourceOptions.find(item=>item.key===paymentForm.sourceKey), amount=Number(paymentForm.amount||0);
+    if(!amount||amount<=0){setError('Enter a payment amount greater than zero.');setLoading(false);return;}
+    if(paymentForm.category!=='Other business payment'&&!source){setError('Select an outstanding invoice or expense first.');setLoading(false);return;}
+    if(source&&amount>source.balance+0.000001){setError('Payment cannot exceed the outstanding balance of '+money(source.balance,source.currency)+'.');setLoading(false);return;}
+    const payload={name:source?.party||paymentForm.party||'Other business payment',party:source?.party||paymentForm.party||'',direction:source?.direction||(paymentForm.category==='Local sale'?'incoming':'outgoing'),category:source?.category||paymentForm.category,sourceType:source?.sourceType||'',sourceId:source?.sourceId||'',reference:source?.reference||'',amount,currency:source?.currency||paymentForm.currency||'PKR',date:paymentForm.date||new Date().toISOString().slice(0,10),method:paymentForm.method||'Bank',bankReference:paymentForm.bankReference||'',status:source&&amount+0.000001>=source.balance?'Paid':'Partially Paid',notes:paymentForm.notes||'',createdAt:new Date().toISOString()};
+    try{
+      await api.post('/api/records/payments',payload);
+      if(source?.sourceType==='local_sales'){
+        const sale=(records.local_sales||[]).find(item=>String(item.id)===String(source.sourceId));
+        if(sale){const nextReceived=Number(sale.receivedPKR||0)+amount;await api.put('/api/records/local_sales/'+sale.id,{...sale,receivedPKR:nextReceived,balancePKR:Math.max(0,Number(sale.amountPKR||0)-nextReceived)});}
+      }
+      setPaymentForm({category:'Import purchase',sourceKey:'',party:'',amount:'',currency:'PKR',date:new Date().toISOString().slice(0,10),method:'Bank',bankReference:'',notes:''});
+      await loadStaffData();setNotice(source?.direction==='incoming'?'Customer receipt recorded and linked to the sales invoice.':'Payment recorded and linked to the selected record.');
+    }catch(e){setError(e?.response?.data?.error||e.message||'Could not save payment.');}
+    finally{setLoading(false);}
+  };
   const updateForm = (key, value) => setForm(old => ({ ...old, [key]: value }));
   const signIn = mode => {
     sessionStorage.setItem('kki-entry-mode', mode);
@@ -620,6 +664,36 @@ function App() {
             <div className="dashboard-grid advanced-grid"><section className="panel"><div className="panel-head"><div><h2>Business footprint</h2><p className="muted">Countries in your existing partner and trade records</p></div></div>{dashboardCountries.length?<div className="country-list">{dashboardCountries.slice(0,6).map(([country,count])=><div className="country-row" key={country}><span>{country}</span><div className="country-track"><i style={{width:(count/dashboardCountryMax*100)+'%'}}/></div><b>{count}</b></div>)}</div>:<Empty title="No country data yet" text="Country and route information will appear as records are completed."/>}</section><section className="panel"><div className="panel-head"><div><h2>Financial records</h2><p className="muted">Select a currency; no automatic conversion is applied.</p></div><select aria-label="Financial reporting currency" value={dashboardCurrency} onChange={e=>setDashboardCurrency(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></div><div className="finance-lines"><div><span>Payment records</span><b>{money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div><div><span>Payments not marked paid</span><b>{money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency&&!['Paid','Completed'].includes(String(x.status||''))).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div></div><p className="footnote light-footnote">Totals reflect entered record amounts only. They are not audited revenue, profit or cash-flow figures.</p></section></div>
             <div className="dashboard-grid"><section className="panel"><div className="panel-head"><div><h2>Recent trade records</h2><p className="muted">Latest entries in the shared workspace</p></div></div>{all.length ? <div className="activity-list">{all.slice(-7).reverse().map((r,i)=><div className="activity-row" key={r.id||i}><div className="activity-icon"><FileText size={17}/></div><div className="activity-main"><b>{r.name||r.reference||'Business record'}</b><small>{r.kind||'Record'} · {r.country||r.destination||'No location'}</small></div><span className="status">{r.status||'Saved'}</span></div>)}</div> : <Empty title="Your workspace is ready" text="Add suppliers, buyers and products to begin."/ >}</section><section className="panel"><div className="panel-head"><div><h2>Quick actions</h2><p className="muted">Start a common task</p></div></div><div className="quick-actions">{[['suppliers','Add supplier',Building2],['buyers','Add buyer',Users],['inquiries','Review inquiries',FileText]].map(([key,label,Icon])=><button key={key} onClick={()=>{setSection(key);if(key!=='inquiries'){setForm(emptyForm);setModal(true);}}}><Icon size={17}/>{label}<ArrowUpRight size={15}/></button>)}</div></section></div>
             <section className="panel summary-panel"><div><p className="eyebrow">FINANCIAL SNAPSHOT</p><h2>Recorded transaction values</h2><p className="muted">Different currencies are not converted automatically.</p></div><div className="currency-summary"><div><small>USD entries</small><b>{money(all.filter(r=>r.currency==='USD').reduce((s,r)=>s+Number(r.amount||0),0))}</b></div><div><small>PKR entries</small><b>{money(all.filter(r=>r.currency==='PKR').reduce((s,r)=>s+Number(r.amount||0),0),'PKR')}</b></div></div></section>
+          </> : section === 'payments' ? <>
+            <div className="page-heading"><div><p className="eyebrow">CASH & SETTLEMENT MANAGEMENT</p><h1>Payments</h1><p className="muted">Outstanding supplier payments, customer receipts and completed settlements. Linked entries update invoice balances without duplicating costs or sales.</p></div><button className="secondary" onClick={loadStaffData}>Refresh</button></div>
+            <div className="subnav-tabs">{[['register','Payment Register'],['payables','Payables'],['receivables','Receivables'],['paid','Paid'],['received','Received']].map(([key,label])=><button key={key} className={paymentTab===key?'active':''} onClick={()=>setPaymentTab(key)}>{label}</button>)}</div>
+            <div className="stat-grid">
+              <Stat icon={Wallet} label="Total payables" value={money(paymentObligations.payables.reduce((n,x)=>n+x.balance,0),'PKR')} hint={paymentObligations.payables.filter(x=>x.balance>0).length+' outstanding records'}/>
+              <Stat icon={CircleDollarSign} label="Total receivables" value={money(paymentObligations.receivables.reduce((n,x)=>n+x.balance,0),'PKR')} hint={paymentObligations.receivables.filter(x=>x.balance>0).length+' customer balances'}/>
+              <Stat icon={CheckCircle2} label="Payments recorded" value={paymentLedger.filter(x=>x.direction==='outgoing').length} hint="Outgoing settlements"/>
+              <Stat icon={ArrowDownToLine} label="Receipts recorded" value={paymentLedger.filter(x=>x.direction==='incoming').length} hint="Customer receipts"/>
+            </div>
+            {paymentTab==='register' ? <div className="import-sales-grid">
+              <section className="panel"><h2>Record a payment or receipt</h2><p className="muted">Choose an outstanding invoice. Supplier or buyer name and balance are loaded from its saved record.</p>
+                <form className="form-grid" onSubmit={savePayment}>
+                  <label>Transaction type<select value={paymentForm.category} onChange={e=>setPaymentForm(old=>({...old,category:e.target.value,sourceKey:'',amount:''}))}><option>Import purchase</option><option>Import expense</option><option>Local sale</option><option>Other business payment</option></select></label>
+                  <label className="wide">Outstanding invoice / expense<select required={paymentForm.category!=='Other business payment'} disabled={paymentForm.category==='Other business payment'} value={paymentForm.sourceKey} onChange={e=>setPaymentForm(old=>({...old,sourceKey:e.target.value,amount:''}))}><option value="">Select record</option>{paymentSourceOptions.filter(x=>paymentForm.category==='Other business payment'||x.category===(paymentForm.category==='Local sale'?'Local sale':paymentForm.category==='Import expense'?'Import expense':'Import purchase')).map(item=><option key={item.key} value={item.key}>{item.party} — {item.reference} — Balance: {money(item.balance,item.currency)}</option>)}</select></label>
+                  {paymentForm.category==='Other business payment'&&<label>Payee / party<input required value={paymentForm.party} onChange={e=>setPaymentForm(old=>({...old,party:e.target.value}))} placeholder="Enter payee name"/></label>}
+                  <label>Amount<input required type="number" min="0.01" step="any" value={paymentForm.amount} onChange={e=>setPaymentForm(old=>({...old,amount:e.target.value}))} placeholder="Enter amount"/></label>
+                  <label>Currency<select value={paymentForm.currency} onChange={e=>setPaymentForm(old=>({...old,currency:e.target.value}))} disabled={!!paymentForm.sourceKey}>{['PKR','USD','EUR','GBP','CNY','MYR','AED','SAR','TRY'].map(c=><option key={c}>{c}</option>)}</select></label>
+                  <label>Payment / receipt date<input required type="date" value={paymentForm.date} onChange={e=>setPaymentForm(old=>({...old,date:e.target.value}))}/></label>
+                  <label>Payment method<select value={paymentForm.method} onChange={e=>setPaymentForm(old=>({...old,method:e.target.value}))}>{['Bank','Cash','LC','Online transfer','Other'].map(x=><option key={x}>{x}</option>)}</select></label>
+                  <label>Bank / transaction reference<input value={paymentForm.bankReference} onChange={e=>setPaymentForm(old=>({...old,bankReference:e.target.value}))} placeholder="Optional reference"/></label>
+                  <label className="wide">Notes<textarea rows="2" value={paymentForm.notes} onChange={e=>setPaymentForm(old=>({...old,notes:e.target.value}))} placeholder="Additional details"/></label>
+                  {paymentForm.sourceKey&&(()=>{const item=paymentSourceOptions.find(x=>x.key===paymentForm.sourceKey);return item?<div className="wide consignment-cost-summary"><div><span>Party</span><b>{item.party}</b></div><div><span>Invoice total</span><b>{money(item.total,item.currency)}</b></div><div><span>Already paid / received</span><b>{money(item.paid,item.currency)}</b></div><div className="consignment-total"><span>Outstanding balance</span><b>{money(item.balance,item.currency)}</b></div></div>:null})()}
+                  <div className="wide"><button className="primary" disabled={loading}>{loading?'Saving…':'Save '+(paymentForm.category==='Local sale'?'Receipt':'Payment')}</button></div>
+                </form>
+              </section>
+              <section className="panel"><h2>Recent payment activity</h2>{paymentLedger.length?<div className="activity-list">{paymentLedger.slice().reverse().slice(0,12).map(item=><div className="activity-row" key={item.id}><div className="activity-main"><b>{item.party||item.name||'Payment'}</b><small>{item.reference||item.category||'Other'} · {item.date||''} · {item.method||'—'}</small></div><span className="status">{item.direction==='incoming'?'+ ':'− '}{money(item.amount,item.currency||'PKR')}</span></div>)}</div>:<Empty title="No payments recorded" text="Saved payments and receipts will appear here."/ >}</section>
+            </div> : <section className="panel table-panel">
+              <div className="panel-head"><div><h2>{paymentTab==='payables'?'Outstanding supplier payments':paymentTab==='receivables'?'Outstanding customer receivables':paymentTab==='paid'?'Completed outgoing payments':'Customer receipts received'}</h2><p className="muted">{paymentTab==='payables'?'Import purchase and import expense balances.':paymentTab==='receivables'?'Unpaid balances from local sales invoices.':'Saved payment history from the payment register.'}</p></div></div>
+              {paymentTab==='payables'||paymentTab==='receivables'?(()=>{const rows=(paymentTab==='payables'?paymentObligations.payables:paymentObligations.receivables).filter(x=>x.balance>0);return rows.length?<div className="table-wrap"><table><thead><tr><th>Supplier / Buyer</th><th>Type</th><th>Invoice reference</th><th>Invoice total</th><th>Paid / received</th><th>Balance due</th></tr></thead><tbody>{rows.map(item=><tr key={item.key}><td><b>{item.party}</b></td><td>{item.category}</td><td>{item.reference}</td><td>{money(item.total,item.currency)}</td><td>{money(item.paid,item.currency)}</td><td><b>{money(item.balance,item.currency)}</b></td></tr>)}</tbody></table></div>:<Empty title="No outstanding balances" text="All linked records are settled, or no invoices have been entered yet."/ >})():(()=>{const rows=paymentLedger.filter(item=>paymentTab==='paid'?item.direction==='outgoing'&&item.status==='Paid':item.direction==='incoming');return rows.length?<div className="table-wrap"><table><thead><tr><th>Party</th><th>Type</th><th>Invoice reference</th><th>Date</th><th>Method</th><th>Amount</th><th>Status</th></tr></thead><tbody>{rows.slice().reverse().map(item=><tr key={item.id}><td><b>{item.party||item.name}</b></td><td>{item.category||'—'}</td><td>{item.reference||'—'}</td><td>{item.date||'—'}</td><td>{item.method||'—'}</td><td>{money(item.amount,item.currency||'PKR')}</td><td><span className="status">{item.status||'Recorded'}</span></td></tr>)}</tbody></table></div>:<Empty title={paymentTab==='paid'?'No completed payments yet':'No receipts received yet'} text="Saved transactions will appear here."/ >})()}
+            </section>}
           </> : section === 'reports' ? <>
             <div className="page-heading"><div><p className="eyebrow">BUSINESS & FINANCIAL REPORTING</p><h1>Reports</h1><p className="muted">Financial and stock activity for the selected reporting period. All import and local-sales figures are shown in PKR.</p></div><button className="secondary" onClick={loadStaffData}>Refresh data</button></div>
             <div className="subnav-tabs report-period-tabs">{[['monthly','Monthly'],['quarterly','Quarterly'],['annually','Annually']].map(([key,label])=><button key={key} className={reportPeriod===key?'active':''} onClick={()=>setReportPeriod(key)}>{label}</button>)}</div>
