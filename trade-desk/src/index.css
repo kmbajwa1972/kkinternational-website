@@ -23,3 +23,38 @@
 .import-sales-grid .form-grid{margin:18px 0 0}
 .import-sales-grid .form-grid .wide{grid-column:1/-1}
 @media(max-width:850px){.import-sales-grid{grid-template-columns:1fr}}
+
+
+/* Import expense consignment cost summary */
+.consignment-cost-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px 18px;
+  margin-top: 8px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  background: var(--surface, #f8fafc);
+}
+.consignment-cost-summary > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 14px;
+}
+.consignment-cost-summary > div b {
+  white-space: nowrap;
+  font-weight: 700;
+  text-align: right;
+}
+.consignment-cost-summary .consignment-total {
+  padding-top: 10px;
+  margin-top: 3px;
+  border-top: 1px solid var(--border, #d1d5db);
+  font-weight: 800;
+}
+.consignment-cost-summary .consignment-total span,
+.consignment-cost-summary .consignment-total b {
+  font-weight: 800;
+}
