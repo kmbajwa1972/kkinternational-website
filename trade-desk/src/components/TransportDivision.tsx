@@ -77,20 +77,16 @@ export default function TransportDivision({ api }: { api: any }) {
       groups.set(key, [...(groups.get(key) || []), trip]);
     });
     return Array.from(groups.entries()).map(([vehicleNo, items]) => {
-      const currencies = Array.from(new Set(items.map(t => t.currency || 'PKR')));
-      const totals = currencies.map(currency => {
-        const matching = items.filter(t => (t.currency || 'PKR') === currency);
-        const total = (t: Trip) => expenseFields.reduce((sum, [key]) => sum + amount(t[key] as string), 0) + amount(t.driverExp);
-        return {
-          currency,
-          trips: matching.length,
-          freight: matching.reduce((sum, t) => sum + amount(t.freight), 0),
-          advance: matching.reduce((sum, t) => sum + amount(t.advance), 0),
-          balance: matching.reduce((sum, t) => sum + (amount(t.freight) - amount(t.advance)), 0),
-          expenses: matching.reduce((sum, t) => sum + total(t), 0),
-          profit: matching.reduce((sum, t) => sum + amount(t.freight) - total(t), 0),
-        };
-      });
+      const total = (t: Trip) => expenseFields.reduce((sum, [key]) => sum + amount(t[key] as string), 0) + amount(t.driverExp);
+      const totals = [{
+        currency: 'PKR',
+        trips: items.length,
+        freight: items.reduce((sum, t) => sum + amount(t.freight), 0),
+        advance: items.reduce((sum, t) => sum + amount(t.advance), 0),
+        balance: items.reduce((sum, t) => sum + (amount(t.freight) - amount(t.advance)), 0),
+        expenses: items.reduce((sum, t) => sum + total(t), 0),
+        profit: items.reduce((sum, t) => sum + amount(t.freight) - total(t), 0),
+      }];
       return { vehicleNo, items, totals };
     }).sort((a, b) => a.vehicleNo.localeCompare(b.vehicleNo));
   }, [trips]);
@@ -151,7 +147,7 @@ export default function TransportDivision({ api }: { api: any }) {
           <div className="transport-trailer-footer">Latest trip: {trailer.items.map(t => t.loadingDate).filter(Boolean).sort().reverse()[0] || 'Date not entered'}</div>
         </article>)}
       </div> : <div className="empty-state transport-dashboard-empty"><div className="empty-icon"><Truck size={22}/></div><b>No trailer accounts found yet</b><p>Existing trip cards will appear here automatically once they contain a Trailer No. Save a trip card to create the first account.</p></div>}
-      <div className="transport-dashboard-note"><CheckCircle2 size={15}/> Trailer accounts are kept separate by registration number. PKR and USD figures are displayed separately and are never added together.</div>
+      <div className="transport-dashboard-note"><CheckCircle2 size={15}/> Trailer accounts are kept separate by registration number. All dashboard financial figures are displayed in PKR.</div>
     </section>
     <form id="transport-trip-form" className="panel transport-form" onSubmit={save}>
       <div className="panel-head"><div><p className="eyebrow">TRIP RECORD</p><h2>{editingId ? 'Edit Trip Card' : 'New Trip Card'}</h2><p className="muted">Enter vehicle, route, dates and trip expenses.</p></div><span className="status">Internal fleet only</span></div>
