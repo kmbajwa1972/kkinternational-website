@@ -100,3 +100,30 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Transport trailer-wise dashboard */
+.transport-dashboard{display:grid;gap:16px}
+.transport-dashboard-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;padding:21px 23px;background:#fff;border:1px solid #e8edef;border-radius:12px}
+.transport-dashboard-heading h2{font:800 20px Manrope,sans-serif;color:#1e3e4e;margin:5px 0}
+.transport-dashboard-heading .muted{max-width:660px;line-height:1.6;margin:0}
+.transport-trailer-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.transport-trailer-card{min-width:0;background:#fff;border:1px solid #e5ebed;border-radius:12px;padding:20px;box-shadow:0 5px 18px #18394a08}
+.transport-trailer-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:15px;border-bottom:1px solid #edf0f1}
+.transport-label{font-size:9px;font-weight:800;letter-spacing:.1em;color:#9a8050}
+.transport-trailer-card-head h3{font:800 19px Manrope,sans-serif;color:#1e4051;margin:5px 0 0;overflow-wrap:anywhere}
+.transport-trip-count{font-size:10px;font-weight:700;color:#496574;background:#f1f5f6;border-radius:20px;padding:7px 10px;white-space:nowrap}
+.transport-currency-block{padding-top:15px}
+.transport-currency-title{display:flex;justify-content:space-between;align-items:center;font:800 11px Manrope,sans-serif;color:#9a8050;margin-bottom:9px}
+.transport-currency-title span{font:500 10px 'DM Sans',sans-serif;color:#8b999f}
+.transport-metric-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.transport-metric-grid>div{min-width:0;padding:11px 12px;border:1px solid #edf0f1;border-radius:8px;background:#fcfdfd}
+.transport-metric-grid small{display:block;font-size:9px;color:#87959b;margin-bottom:6px}
+.transport-metric-grid b{display:block;font:800 13px Manrope,sans-serif;color:#294858;overflow-wrap:anywhere}
+.transport-metric-grid .profit-metric{background:#f1f7f3;border-color:#dfebe2}
+.transport-metric-grid .profit-metric b{color:#397653}
+.transport-trailer-footer{border-top:1px solid #edf0f1;margin-top:14px;padding-top:12px;font-size:10px;color:#8b999f}
+.transport-dashboard-note{display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:8px;background:#f4f7f7;color:#60747d;font-size:10px;line-height:1.5}
+.transport-dashboard-note svg{flex:0 0 auto;color:#638b72}
+.transport-dashboard-empty{background:#fff;border:1px solid #e8edef;border-radius:12px}
+@media(max-width:800px){.transport-trailer-grid{grid-template-columns:1fr}.transport-dashboard-heading{align-items:flex-start;flex-direction:column}.transport-dashboard-heading .primary{width:100%;justify-content:center}}
