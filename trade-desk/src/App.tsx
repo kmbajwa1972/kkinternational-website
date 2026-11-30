@@ -268,7 +268,7 @@ function App() {
   const importTabs = [
     { key: 'import_purchases', label: 'Import purchases', fields: [['name','Import / invoice reference','text'],['supplier','Foreign supplier','text'],['product','Product','text'],['quantity','Quantity','number'],['unit','Unit (MT, KG, PCS)','text'],['invoiceCurrency','Invoice currency','text'],['invoiceAmount','Foreign invoice amount','number'],['bankPkrAmount','Bank converted amount (PKR)','number'],['bankReference','Bank / LC reference','text'],['date','Invoice date','date'],['notes','Notes','text']] },
     { key: 'import_expenses', label: 'Import expenses', fields: [['purchaseRef','Import invoice reference','text'],['lcChargesPKR','L/C charges (PKR)','number'],['freightPKR','Freight (PKR)','number'],['insurancePKR','Insurance (PKR)','number'],['customsDutyPKR','Customs duty (PKR)','number'],['clearingPKR','Clearing (PKR)','number'],['portChargesPKR','Port charges (PKR)','number'],['transportationPKR','Transportation (PKR)','number'],['otherExpensesPKR','Other expenses (PKR)','number'],['date','Payment date','date'],['notes','Notes','text']] },
-    { key: 'stock_receipts', label: 'Goods received', fields: [['name','Goods receipt reference','text'],['purchaseRef','Import invoice reference','text'],['product','Product','text'],['quantity','Received quantity','number'],['unit','Unit (MT, KG, PCS)','text'],['date','Receipt date','date'],['notes','Warehouse / notes','text']] },
+    { key: 'stock_receipts', label: 'Goods received', fields: [['purchaseRef','Import invoice reference','text'],['product','Product','text'],['quantity','Received quantity','number'],['unit','Unit (MT, KG, PCS)','text'],['date','Receipt date','date'],['notes','Warehouse / notes','text']] },
     { key: 'local_sales', label: 'Local sales', fields: [['name','Sales invoice number','text'],['buyer','Local buyer','text'],['product','Product','text'],['quantity','Quantity sold','number'],['unit','Unit (MT, KG, PCS)','text'],['unitPricePKR','Sale price per unit (PKR)','number'],['receivedPKR','Amount received (PKR)','number'],['date','Sale date','date'],['notes','Notes','text']] },
   ];
   const currentImportTab = importTabs.find(t => t.key === importTab) || importTabs[0];
@@ -290,8 +290,8 @@ function App() {
 
   const saveImportRecord = async e => {
     e.preventDefault(); setLoading(true); setError('');
-    const payload = { ...importForm, name: importTab === 'import_expenses' ? String(importForm.purchaseRef||'').trim() : String(importForm.name||'').trim(), createdAt: new Date().toISOString() };
-    if (!payload.name) { setError(importTab === 'import_expenses' ? 'Enter the import invoice reference.' : 'Enter a reference or invoice number.'); setLoading(false); return; }
+    const payload = { ...importForm, name: ['import_expenses','stock_receipts'].includes(importTab) ? String(importForm.purchaseRef||'').trim() : String(importForm.name||'').trim(), createdAt: new Date().toISOString() };
+    if (!payload.name) { setError(['import_expenses','stock_receipts'].includes(importTab) ? 'Enter the import invoice reference.' : 'Enter a reference or invoice number.'); setLoading(false); return; }
     if (importTab === 'local_sales') {
       const available = importStock.find(x=>x.product===String(payload.product||'').trim().toLowerCase())?.quantity || 0;
       if (Number(payload.quantity||0) <= 0 || Number(payload.quantity||0) > available) { setError('Sale quantity exceeds available stock. Available: '+available); setLoading(false); return; }
