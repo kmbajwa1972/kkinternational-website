@@ -58,3 +58,45 @@
 .consignment-cost-summary .consignment-total b {
   font-weight: 800;
 }
+
+
+/* Local sales payment breakdown */
+.local-sales-payment-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+.local-sales-payment-summary > div,
+.local-sales-payment-summary > label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  background: var(--surface, #f8fafc);
+  font-size: 14px;
+}
+.local-sales-payment-summary span {
+  color: var(--muted, #64748b);
+}
+.local-sales-payment-summary b {
+  font-size: 16px;
+  font-weight: 750;
+}
+.local-sales-payment-summary input {
+  width: 100%;
+  min-width: 0;
+}
+.local-sales-payment-summary .local-sales-balance {
+  border-color: var(--border, #d1d5db);
+  font-weight: 750;
+}
+@media (max-width: 640px) {
+  .local-sales-payment-summary {
+    grid-template-columns: 1fr;
+  }
+}
