@@ -110,6 +110,34 @@ export default function TransportDivision({ api }: { api: any }) {
   }, [trips]);
 
 
+
+  const [trailerSearch, setTrailerSearch] = useState('');
+  const [openedTrailer, setOpenedTrailer] = useState('');
+  const [trailerRange, setTrailerRange] = useState('30');
+  const openedTrailerTrips = useMemo(() => {
+    if (!openedTrailer) return [];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const start = new Date(today);
+    start.setDate(start.getDate() - (Number(trailerRange) - 1));
+    return trips.filter(t => {
+      if ((t.vehicleNo || '').trim().toUpperCase() !== openedTrailer.toUpperCase()) return false;
+      if (!t.loadingDate) return false;
+      const tripDate = new Date(t.loadingDate + 'T00:00:00');
+      return !Number.isNaN(tripDate.getTime()) && tripDate >= start && tripDate <= today;
+    }).sort((a,b) => (b.loadingDate || '').localeCompare(a.loadingDate || ''));
+  }, [trips, openedTrailer, trailerRange]);
+  const openedTrailerTotals = useMemo(() => {
+    const expense = (t: Trip) => expenseFields.reduce((sum,[key]) => sum + amount(t[key] as string),0) + amount(t.driverExp);
+    return openedTrailerTrips.reduce((sum,t) => ({
+      freight: sum.freight + amount(t.freight),
+      advance: sum.advance + amount(t.advance),
+      balance: sum.balance + amount(t.freight) - amount(t.advance),
+      expenses: sum.expenses + expense(t),
+      profit: sum.profit + amount(t.freight) - expense(t),
+    }), { freight:0, advance:0, balance:0, expenses:0, profit:0 });
+  }, [openedTrailerTrips]);
+
   const update = (key: keyof Trip, value: string) => setForm(old => ({ ...old, [key]: value, ...(key === 'vehicleNo' ? { name: value.trim() || old.name } : {}) }));
   const reset = () => { setForm(blankTrip); setEditingId(''); setError(''); };
   const save = async (e: React.FormEvent) => {
@@ -189,29 +217,38 @@ export default function TransportDivision({ api }: { api: any }) {
           </section>
         </>}
         {activeView === 'trailers' && <>
-              <section className="transport-dashboard">
-      <div className="transport-dashboard-heading">
-        <div><p className="eyebrow">LIVE FINANCIAL OVERVIEW</p><h2>Trailer-wise Dashboard</h2><p className="muted">Each trailer has an independent income, expense and profit account. Figures update automatically from saved trip cards.</p></div>
-        <button type="button" className="primary" onClick={() => setActiveView('trips')}><Save size={15}/> Add Trip Card</button>
-      </div>
-      {loading && !trips.length ? <div className="empty-state">Loading trailer accounts…</div> : trailerSummaries.length ? <div className="transport-trailer-grid">
-        {trailerSummaries.map(trailer => <article className="transport-trailer-card" key={trailer.vehicleNo}>
-          <div className="transport-trailer-card-head"><div><span className="transport-label">TRAILER ACCOUNT</span><h3>{trailer.vehicleNo}</h3></div><span className="transport-trip-count">{trailer.items.length} {trailer.items.length === 1 ? 'trip' : 'trips'}</span></div>
-          {trailer.totals.map(total => <div className="transport-currency-block" key={total.currency}>
-            <div className="transport-currency-title">{total.currency} <span>{total.trips} trips</span></div>
-            <div className="transport-metric-grid">
-              <div><small>Freight Income</small><b>{money(total.freight,total.currency)}</b></div>
-              <div><small>Advance Received</small><b>{money(total.advance,total.currency)}</b></div>
-              <div><small>Balance Receivable</small><b>{money(total.balance,total.currency)}</b></div>
-              <div><small>Total Expenses</small><b>{money(total.expenses,total.currency)}</b></div>
-              <div className="profit-metric"><small>Net Profit</small><b>{money(total.profit,total.currency)}</b></div>
-            </div>
-          </div>)}
-          <div className="transport-trailer-footer">Latest trip: {trailer.items.map(t => t.loadingDate).filter(Boolean).sort().reverse()[0] || 'Date not entered'}</div>
-        </article>)}
-      </div> : <div className="empty-state transport-dashboard-empty"><div className="empty-icon"><Truck size={22}/></div><b>No trailer accounts found yet</b><p>Existing trip cards will appear here automatically once they contain a Trailer No. Save a trip card to create the first account.</p></div>}
-      <div className="transport-dashboard-note"><CheckCircle2 size={15}/> Trailer accounts are kept separate by registration number. All dashboard financial figures are displayed in PKR.</div>
-    </section>
+          <section className="panel transport-trailer-lookup">
+            <div className="panel-head"><div><p className="eyebrow">INDIVIDUAL TRAILER LEDGER</p><h2>Open Trailer No.</h2><p className="muted">Enter the registration number to view only that trailer's account.</p></div></div>
+            <form className="transport-trailer-search" onSubmit={e => { e.preventDefault(); setOpenedTrailer(trailerSearch.trim()); }}>
+              <label>Trailer Registration No.<input value={trailerSearch} onChange={e => setTrailerSearch(e.target.value)} placeholder="Enter trailer number" required /></label>
+              <button type="submit" className="primary" disabled={!trailerSearch.trim()}>Open Trailer</button>
+            </form>
+            {openedTrailer && <>
+              <div className="transport-opened-trailer-head">
+                <div><span className="transport-label">OPEN TRAILER ACCOUNT</span><h3>{openedTrailer}</h3></div>
+                <button type="button" className="secondary" onClick={() => { setOpenedTrailer(''); setTrailerSearch(''); }}>Close Account</button>
+              </div>
+              <div className="transport-period-picker">
+                <span>Show records for</span>
+                {['7','30','90'].map(days => <button type="button" key={days} className={trailerRange === days ? 'active' : ''} onClick={() => setTrailerRange(days)}>{days} Days</button>)}
+              </div>
+              <div className="transport-kpi-grid">
+                <div><small>Trips</small><b>{openedTrailerTrips.length}</b></div>
+                <div><small>Freight Income</small><b>{money(openedTrailerTotals.freight,'PKR')}</b></div>
+                <div><small>Advance Received</small><b>{money(openedTrailerTotals.advance,'PKR')}</b></div>
+                <div><small>Balance Receivable</small><b>{money(openedTrailerTotals.balance,'PKR')}</b></div>
+                <div><small>Total Expenses</small><b>{money(openedTrailerTotals.expenses,'PKR')}</b></div>
+                <div className="transport-kpi-profit"><small>Net Profit</small><b>{money(openedTrailerTotals.profit,'PKR')}</b></div>
+              </div>
+              <section className="panel transport-trip-list">
+                <div className="panel-head"><div><p className="eyebrow">FILTERED TRIP HISTORY</p><h2>{trailerRange}-Day Trip Records</h2><p className="muted">Only records for {openedTrailer}, within the selected period.</p></div></div>
+                {openedTrailerTrips.length ? <div className="table-wrap"><table><thead><tr><th>Trip Date</th><th>Route / Station</th><th>Weight</th><th>Freight</th><th>Advance</th><th>Expenses</th><th>Profit</th></tr></thead><tbody>{openedTrailerTrips.map(t => {
+                  const tripExpense = expenseFields.reduce((sum,[key]) => sum + amount(t[key] as string),0) + amount(t.driverExp);
+                  return <tr key={t.id}><td>{t.loadingDate || '—'}</td><td>{t.route || '—'}</td><td>{t.weight || '—'}</td><td>{money(amount(t.freight),'PKR')}</td><td>{money(amount(t.advance),'PKR')}</td><td>{money(tripExpense,'PKR')}</td><td>{money(amount(t.freight)-tripExpense,'PKR')}</td></tr>;
+                })}</tbody></table></div> : <div className="empty-state">No trips for this trailer in the selected {trailerRange}-day period.</div>}
+              </section>
+            </>}
+          </section>
         </>}
         {activeView === 'trips' && <>
               <form id="transport-trip-form" className="panel transport-form" onSubmit={save}>
