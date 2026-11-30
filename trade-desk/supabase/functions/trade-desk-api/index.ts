@@ -128,14 +128,17 @@ Deno.serve(async (req: Request) => {
   const method = String(input.method || 'GET').toUpperCase();
   const body = input.body && typeof input.body === 'object' ? input.body : {};
   const email = (user.email || '').toLowerCase();
-  const isOwner = email === OWNER_EMAIL;
-
+  const isPrimaryOwner = email === OWNER_EMAIL;
+  const { data: ownerRow } = isPrimaryOwner ? { data: { active: true } } : await supabase
+    .from('owner_access').select('active').eq('email', email).maybeSingle();
+  const isOwner = isPrimaryOwner || ownerRow?.active === true;
   const { data: staffRow } = isOwner ? { data: { active: true } } : await supabase
     .from('staff_access').select('active').eq('email', email).maybeSingle();
   const isStaff = isOwner || staffRow?.active === true;
 
   const requireStaff = () => isStaff ? null : fail('Staff access is not enabled for this account.', 403);
-  const requireOwner = () => isOwner ? null : fail('Only the account owner can manage staff access.', 403);
+  const requireOwner = () => isOwner ? null : fail('Owner access is required for this action.', 403);
+  const requirePrimaryOwner = () => isPrimaryOwner ? null : fail('Only the Primary Owner can add or remove other Owners.', 403);
 
 
   if(path==='/api/email/google/status'&&method==='GET'){
@@ -204,7 +207,33 @@ Deno.serve(async (req: Request) => {
   }
 
   if (path === '/api/session' && method === 'GET') {
-    return json({ role: isOwner ? 'owner' : isStaff ? 'staff' : 'customer', email: user.email || '' });
+    return json({ role: isOwner ? 'owner' : isStaff ? 'staff' : 'customer', email: user.email || '', isPrimaryOwner });
+  }
+
+  if (path === '/api/owners' && method === 'GET') {
+    const denied = requireOwner(); if (denied) return denied;
+    const { data, error } = await supabase.from('owner_access').select('id,email,active,created_at').order('created_at', { ascending: true });
+    if (error) return fail(error.message, 400);
+    const primary = { id: 'primary-owner', email: OWNER_EMAIL, active: true, primary: true };
+    return json({ items: [primary, ...(data || []).map(row => ({ id: row.id, email: row.email, active: row.active, primary: false, createdAt: row.created_at }))] });
+  }
+  if (path === '/api/owners' && method === 'POST') {
+    const denied = requirePrimaryOwner(); if (denied) return denied;
+    const ownerEmail = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(ownerEmail)) return fail('Enter a valid owner email address.');
+    if (ownerEmail === OWNER_EMAIL) return fail('This email is already the Primary Owner.');
+    const { data, error } = await supabase.from('owner_access').upsert({ email: ownerEmail, active: true, created_by: user.id, updated_at: new Date().toISOString() }, { onConflict: 'email' }).select('id,email,active').single();
+    if (error) return fail(error.message, 400);
+    await supabase.from('staff_access').delete().eq('email', ownerEmail);
+    return json({ id: data.id, email: data.email, active: data.active }, 201);
+  }
+  if (path.startsWith('/api/owners/') && method === 'DELETE') {
+    const denied = requirePrimaryOwner(); if (denied) return denied;
+    const id = path.split('/')[3];
+    const { data, error } = await supabase.from('owner_access').delete().eq('id', id).select('id').maybeSingle();
+    if (error) return fail(error.message, 400);
+    if (!data) return fail('Additional owner not found.', 404);
+    return json({ removed: true });
   }
 
   if (path.startsWith('/api/records/')) {
@@ -240,13 +269,17 @@ Deno.serve(async (req: Request) => {
     const denied = requireOwner(); if (denied) return denied;
     const { data, error } = await supabase.from('staff_access').select('id,email,active,created_at').order('created_at', { ascending: false });
     if (error) return fail(error.message, 400);
-    return json({ items: (data || []).filter(row => row.email.toLowerCase() !== OWNER_EMAIL).map(row => ({ id: row.id, email: row.email, active: row.active, createdAt: row.created_at })) });
+    const { data: ownerRows } = await supabase.from('owner_access').select('email');
+    const ownerEmails = new Set([OWNER_EMAIL, ...(ownerRows || []).map(row => String(row.email).toLowerCase())]);
+    return json({ items: (data || []).filter(row => !ownerEmails.has(row.email.toLowerCase())).map(row => ({ id: row.id, email: row.email, active: row.active, createdAt: row.created_at })) });
   }
   if (path === '/api/staff' && method === 'POST') {
     const denied = requireOwner(); if (denied) return denied;
     const staffEmail = String(body.email || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(staffEmail)) return fail('Enter a valid staff email address.');
-    if (staffEmail === OWNER_EMAIL) return fail('The owner already has administrator access.');
+    if (staffEmail === OWNER_EMAIL) return fail('The Primary Owner already has administrator access.');
+    const { data: existingOwner } = await supabase.from('owner_access').select('id').eq('email', staffEmail).maybeSingle();
+    if (existingOwner) return fail('This email already has Owner access.');
     const { data, error } = await supabase.from('staff_access').upsert({ email: staffEmail, active: true, created_by: user.id, updated_at: new Date().toISOString() }, { onConflict: 'email' }).select('id,email,active').single();
     if (error) return fail(error.message, 400);
     return json({ id: data.id, email: data.email, active: data.active }, 201);
