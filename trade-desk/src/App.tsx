@@ -300,6 +300,7 @@ function App() {
       if (Number(payload.quantity||0) <= 0 || Number(payload.quantity||0) > available) { setError('Sale quantity exceeds available stock. Available: '+available); setLoading(false); return; }
       payload.amountPKR = Number(payload.quantity||0) * Number(payload.unitPricePKR||0);
       payload.receivedPKR = Number(payload.receivedPKR||0);
+      payload.balancePKR = payload.amountPKR - payload.receivedPKR;
     }
     if (importTab === 'import_purchases') { payload.quantity=Number(payload.quantity||0); payload.invoiceAmount=Number(payload.invoiceAmount||0); payload.bankPkrAmount=Number(payload.bankPkrAmount||0); }
     if (importTab === 'import_expenses') { ['lcChargesPKR','freightPKR','insurancePKR','customsDutyPKR','clearingPKR','portChargesPKR','transportationPKR','otherExpensesPKR'].forEach(key => { payload[key] = Number(payload[key] || 0); }); payload.totalExpensesPKR = ['lcChargesPKR','freightPKR','insurancePKR','customsDutyPKR','clearingPKR','portChargesPKR','transportationPKR','otherExpensesPKR'].reduce((sum,key) => sum + payload[key], 0); }
