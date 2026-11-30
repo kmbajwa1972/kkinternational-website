@@ -16,6 +16,7 @@ const modules = [
   { key: 'products', label: 'Products', icon: Package },
   { key: 'payments', label: 'Payments', icon: Wallet },
   { key: 'import-sales', label: 'Import & Local Sales', icon: Boxes },
+  { key: 'reports', label: 'Reports', icon: BarChart3 },
   { key: 'inquiries', label: 'Customer inquiries', icon: FileText },
 ];
 const emptyForm = { name: '', country: '', contact: '', email: '', category: '', sku: '', quantity: '', unit: 'MT', currency: 'USD', amount: '', status: 'Pending', reference: '', origin: '', destination: '', date: '', notes: '' };
@@ -64,6 +65,7 @@ function App() {
 
   const [dashboardRange, setDashboardRange] = useState('90');
   const [dashboardCurrency, setDashboardCurrency] = useState('PKR');
+  const [reportPeriod, setReportPeriod] = useState('monthly');
 
   useEffect(() => {
     let active = true;
@@ -290,6 +292,42 @@ function App() {
   const localSaleTotalPKR = Number(importForm.quantity || 0) * Number(importForm.unitPricePKR || 0);
   const localSaleReceivedPKR = Number(importForm.receivedPKR || 0);
   const localSaleBalancePKR = localSaleTotalPKR - localSaleReceivedPKR;
+  const reportData = useMemo(() => {
+    const now = new Date();
+    let start;
+    let end;
+    if (reportPeriod === 'monthly') {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    } else if (reportPeriod === 'quarterly') {
+      const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
+      start = new Date(now.getFullYear(), quarterStartMonth, 1);
+      end = new Date(now.getFullYear(), quarterStartMonth + 3, 1);
+    } else {
+      start = new Date(now.getFullYear(), 0, 1);
+      end = new Date(now.getFullYear() + 1, 0, 1);
+    }
+    const inRange = item => {
+      const raw = item.date || item.createdAt;
+      if (!raw) return false;
+      const date = new Date(raw);
+      return !Number.isNaN(date.getTime()) && date >= start && date < end;
+    };
+    const sum = (items, field) => (items || []).filter(inRange).reduce((total, item) => total + Number(item[field] || 0), 0);
+    const purchases = (records.import_purchases || []).filter(inRange);
+    const expenses = (records.import_expenses || []).filter(inRange);
+    const sales = (records.local_sales || []).filter(inRange);
+    const receipts = (records.stock_receipts || []).filter(inRange);
+    const purchasePKR = purchases.reduce((total, item) => total + Number(item.bankPkrAmount || 0), 0);
+    const expensesPKR = expenses.reduce((total, item) => total + Number(item.totalExpensesPKR ?? item.amountPKR ?? 0), 0);
+    return {
+      label: reportPeriod === 'monthly' ? start.toLocaleDateString('en-US', {month:'long',year:'numeric'}) : reportPeriod === 'quarterly' ? 'Q' + (Math.floor(now.getMonth()/3)+1) + ' ' + now.getFullYear() : String(now.getFullYear()),
+      purchasePKR, expensesPKR, consignmentPKR: purchasePKR + expensesPKR,
+      salesPKR: sum(sales,'amountPKR'), receivedPKR: sum(sales,'receivedPKR'), balancePKR: sum(sales,'balancePKR'),
+      saleCount: sales.length, receiptCount: receipts.length,
+      receivedQuantity: receipts.reduce((total,item)=>total+Number(item.quantity||0),0),
+    };
+  }, [records, reportPeriod]);
 
   const saveImportRecord = async e => {
     e.preventDefault(); setLoading(true); setError('');
@@ -575,6 +613,19 @@ function App() {
             <div className="dashboard-grid advanced-grid"><section className="panel"><div className="panel-head"><div><h2>Business footprint</h2><p className="muted">Countries in your existing partner and trade records</p></div></div>{dashboardCountries.length?<div className="country-list">{dashboardCountries.slice(0,6).map(([country,count])=><div className="country-row" key={country}><span>{country}</span><div className="country-track"><i style={{width:(count/dashboardCountryMax*100)+'%'}}/></div><b>{count}</b></div>)}</div>:<Empty title="No country data yet" text="Country and route information will appear as records are completed."/>}</section><section className="panel"><div className="panel-head"><div><h2>Financial records</h2><p className="muted">Select a currency; no automatic conversion is applied.</p></div><select aria-label="Financial reporting currency" value={dashboardCurrency} onChange={e=>setDashboardCurrency(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></div><div className="finance-lines"><div><span>Payment records</span><b>{money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div><div><span>Payments not marked paid</span><b>{money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency&&!['Paid','Completed'].includes(String(x.status||''))).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div></div><p className="footnote light-footnote">Totals reflect entered record amounts only. They are not audited revenue, profit or cash-flow figures.</p></section></div>
             <div className="dashboard-grid"><section className="panel"><div className="panel-head"><div><h2>Recent trade records</h2><p className="muted">Latest entries in the shared workspace</p></div></div>{all.length ? <div className="activity-list">{all.slice(-7).reverse().map((r,i)=><div className="activity-row" key={r.id||i}><div className="activity-icon"><FileText size={17}/></div><div className="activity-main"><b>{r.name||r.reference||'Business record'}</b><small>{r.kind||'Record'} · {r.country||r.destination||'No location'}</small></div><span className="status">{r.status||'Saved'}</span></div>)}</div> : <Empty title="Your workspace is ready" text="Add suppliers, buyers and products to begin."/ >}</section><section className="panel"><div className="panel-head"><div><h2>Quick actions</h2><p className="muted">Start a common task</p></div></div><div className="quick-actions">{[['suppliers','Add supplier',Building2],['buyers','Add buyer',Users],['inquiries','Review inquiries',FileText]].map(([key,label,Icon])=><button key={key} onClick={()=>{setSection(key);if(key!=='inquiries'){setForm(emptyForm);setModal(true);}}}><Icon size={17}/>{label}<ArrowUpRight size={15}/></button>)}</div></section></div>
             <section className="panel summary-panel"><div><p className="eyebrow">FINANCIAL SNAPSHOT</p><h2>Recorded transaction values</h2><p className="muted">Different currencies are not converted automatically.</p></div><div className="currency-summary"><div><small>USD entries</small><b>{money(all.filter(r=>r.currency==='USD').reduce((s,r)=>s+Number(r.amount||0),0))}</b></div><div><small>PKR entries</small><b>{money(all.filter(r=>r.currency==='PKR').reduce((s,r)=>s+Number(r.amount||0),0),'PKR')}</b></div></div></section>
+          </> : section === 'reports' ? <>
+            <div className="page-heading"><div><p className="eyebrow">BUSINESS & FINANCIAL REPORTING</p><h1>Reports</h1><p className="muted">Financial and stock activity for the selected reporting period. All import and local-sales figures are shown in PKR.</p></div><button className="secondary" onClick={loadStaffData}>Refresh data</button></div>
+            <div className="subnav-tabs report-period-tabs">{[['monthly','Monthly'],['quarterly','Quarterly'],['annually','Annually']].map(([key,label])=><button key={key} className={reportPeriod===key?'active':''} onClick={()=>setReportPeriod(key)}>{label}</button>)}</div>
+            <section className="panel report-period-heading"><div><h2>{reportData.label} report</h2><p className="muted">Based on transaction dates recorded in the Trade Desk.</p></div></section>
+            <div className="stat-grid reports-stat-grid">
+              <Stat icon={Package} label="Bank-converted imports" value={money(reportData.purchasePKR,'PKR')} hint="Actual bank PKR amounts"/>
+              <Stat icon={Wallet} label="Import expenses" value={money(reportData.expensesPKR,'PKR')} hint="Recorded expense entries"/>
+              <Stat icon={CircleDollarSign} label="Import total recorded cost" value={money(reportData.consignmentPKR,'PKR')} hint="Imports plus expenses"/>
+              <Stat icon={BarChart3} label="Local sales" value={money(reportData.salesPKR,'PKR')} hint={reportData.saleCount+' sales invoices'}/>
+              <Stat icon={Wallet} label="Amount received" value={money(reportData.receivedPKR,'PKR')} hint="Customer payments recorded"/>
+              <Stat icon={CircleDollarSign} label="Sales balance" value={money(reportData.balancePKR,'PKR')} hint="Outstanding from local sales"/>
+            </div>
+            <section className="panel report-detail-panel"><div className="panel-head"><div><h2>Stock activity</h2><p className="muted">Goods receipts recorded during {reportData.label}.</p></div></div><div className="finance-lines"><div><span>Goods receipt entries</span><b>{reportData.receiptCount}</b></div><div><span>Total quantity received</span><b>{reportData.receivedQuantity.toLocaleString('en-PK',{maximumFractionDigits:3})}</b></div></div><p className="footnote light-footnote">These reports summarize saved entries only. Import expenses are shown separately from bank-converted purchase amounts; no landed-cost allocation, inventory valuation, cost of goods sold, or profit calculation is applied.</p></section>
           </> : section === 'import-sales' ? <>
             <div className="page-heading"><div><p className="eyebrow">INVENTORY & DOMESTIC TRADE</p><h1>Import & Local Sales</h1><p className="muted">Record import costs using the actual PKR bank conversion, receive goods into stock, and record local sales.</p></div><button className="secondary" onClick={loadStaffData}>Refresh</button></div>
             <div className="subnav-tabs">{importTabs.map(tab=><button key={tab.key} className={importTab===tab.key?'active':''} onClick={()=>{setImportTab(tab.key);setImportForm({});setError('');}}>{tab.label}</button>)}<button className={importTab==='inventory'?'active':''} onClick={()=>{setImportTab('inventory');setError('');}}>Inventory</button></div>
