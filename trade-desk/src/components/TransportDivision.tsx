@@ -41,7 +41,14 @@ const expenseFields: [keyof Trip, string][] = [
 const amount = (v: string | undefined) => Number(v || 0);
 const money = (v: number, currency: string) => new Intl.NumberFormat('en-PK', { style: 'currency', currency, maximumFractionDigits: 0 }).format(v);
 
-export default function TransportDivision({ api }: { api: any }) {
+export default function TransportDivision({ api, role = 'staff', email = '' }: { api: any; role?: string; email?: string }) {
+  const isOwner = role === 'owner';
+  const isPrimaryOwner = isOwner && email.toLowerCase() === 'kmbajwa1972@gmail.com';
+  const [staffAccess, setStaffAccess] = useState<any[]>([]);
+  const [ownerAccess, setOwnerAccess] = useState<any[]>([]);
+  const [accessEmail, setAccessEmail] = useState('');
+  const [accessRole, setAccessRole] = useState('staff');
+  const [accessBusy, setAccessBusy] = useState(false);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [form, setForm] = useState<Trip>(blankTrip);
   const [editingId, setEditingId] = useState('');
@@ -61,6 +68,31 @@ export default function TransportDivision({ api }: { api: any }) {
     } finally { setLoading(false); }
   };
   useEffect(() => { loadTrips(); }, []);
+  const loadAccess = async () => {
+    if (!isOwner) return;
+    setAccessBusy(true); setError('');
+    try {
+      const [staffResult, ownerResult] = await Promise.all([api.get('/api/staff'), api.get('/api/owners')]);
+      setStaffAccess(staffResult.data.items || []); setOwnerAccess(ownerResult.data.items || []);
+    } catch (e: any) { setError(e?.response?.data?.error || e.message || 'Could not load login access.'); }
+    finally { setAccessBusy(false); }
+  };
+  useEffect(() => { if (activeView === 'access' && isOwner) loadAccess(); }, [activeView, role]);
+  const grantAccess = async (e: React.FormEvent) => {
+    e.preventDefault(); setAccessBusy(true); setError(''); setNotice('');
+    try {
+      await api.post(accessRole === 'owner' ? '/api/owners' : '/api/staff', { email: accessEmail });
+      setAccessEmail(''); setNotice(accessRole === 'owner' ? 'Additional Owner access granted.' : 'Staff login access granted.'); await loadAccess();
+    } catch (e: any) { setError(e?.response?.data?.error || e.message || 'Could not grant login access.'); }
+    finally { setAccessBusy(false); }
+  };
+  const revokeAccess = async (kind: 'owner' | 'staff', item: any) => {
+    if (!item.id || !window.confirm(`Revoke ${kind} access for ${item.email}?`)) return;
+    setAccessBusy(true); setError('');
+    try { await api.delete(`/api/${kind === 'owner' ? 'owners' : 'staff'}/${encodeURIComponent(item.id)}`); setNotice(`${kind === 'owner' ? 'Owner' : 'Staff'} access revoked.`); await loadAccess(); }
+    catch (e: any) { setError(e?.response?.data?.error || e.message || 'Could not revoke access.'); }
+    finally { setAccessBusy(false); }
+  };
 
   const expenses = useMemo(() => expenseFields.reduce((sum, [key]) => sum + amount(form[key] as string), 0), [form]);
   const totalExpense = expenses + amount(form.driverExp);
@@ -178,15 +210,16 @@ export default function TransportDivision({ api }: { api: any }) {
       <button type="button" className={activeView === 'trips' ? 'transport-nav-item active' : 'transport-nav-item'} onClick={() => setActiveView('trips')}><ClipboardList size={17}/> Trip Cards</button>
       <button type="button" className={activeView === 'trailers' ? 'transport-nav-item active' : 'transport-nav-item'} onClick={() => setActiveView('trailers')}><Truck size={17}/> Trailer Accounts</button>
       <button type="button" className={activeView === 'reports' ? 'transport-nav-item active' : 'transport-nav-item'} onClick={() => setActiveView('reports')}><BarChart3 size={17}/> Reports</button>
+      {isOwner && <button type="button" className={activeView === 'access' ? 'transport-nav-item active' : 'transport-nav-item'} onClick={() => setActiveView('access')}><Users size={17}/> Grant Login Access</button>}
       <div className="transport-sidebar-foot"><span>Separate accounts by trailer number</span></div>
     </aside>
     <main className="transport-main">
       <div className="transport-topbar">
-        <div><span className="transport-topbar-kicker">K.K. INTERNATIONAL</span><b>{activeView === 'dashboard' ? 'Transport Dashboard' : activeView === 'trips' ? 'Trip Card Management' : activeView === 'trailers' ? 'Trailer Accounts' : 'Transport Reports'}</b></div>
+        <div><span className="transport-topbar-kicker">K.K. INTERNATIONAL</span><b>{activeView === 'dashboard' ? 'Transport Dashboard' : activeView === 'trips' ? 'Trip Card Management' : activeView === 'trailers' ? 'Trailer Accounts' : activeView === 'access' ? 'Login Access Management' : 'Transport Reports'}</b></div>
         <button type="button" className="secondary" onClick={loadTrips} disabled={loading}><ClipboardList size={15}/> Refresh</button>
       </div>
       <div className="transport-content">
-        <div className="page-heading"><div><p className="eyebrow">TRANSPORT OPERATIONS</p><h1>{activeView === 'dashboard' ? 'Dashboard' : activeView === 'trips' ? 'Trip Cards' : activeView === 'trailers' ? 'Trailer Accounts' : 'Reports'}</h1><p className="muted">Manage each trailer's income, expenses and profit separately.</p></div></div>
+        <div className="page-heading"><div><p className="eyebrow">TRANSPORT OPERATIONS</p><h1>{activeView === 'dashboard' ? 'Dashboard' : activeView === 'trips' ? 'Trip Cards' : activeView === 'trailers' ? 'Trailer Accounts' : activeView === 'access' ? 'Grant Login Access' : 'Reports'}</h1><p className="muted">Manage each trailer's income, expenses and profit separately.</p></div></div>
         {error && <div className="alert">{error}</div>}{notice && <div className="notice">{notice}<button type="button" onClick={() => setNotice('')}>×</button></div>}
         {activeView === 'dashboard' && <>
           <section className="transport-dashboard">
@@ -280,9 +313,23 @@ export default function TransportDivision({ api }: { api: any }) {
     </form>
               <section className="panel transport-trip-list">
       <div className="panel-head"><div><p className="eyebrow">FLEET HISTORY</p><h2>Saved Trip Cards</h2><p className="muted">Review, edit or print previously saved trips.</p></div><span className="status">{trips.length} trips</span></div>
-      {loading && !trips.length ? <div className="empty-state">Loading trip cards…</div> : trips.length ? <div className="table-wrap"><table><thead><tr><th>Vehicle No.</th><th>Loading Date</th><th>Return Date</th><th>Route / Station</th><th>Weight</th><th>Freight</th><th>Profit</th><th>Actions</th></tr></thead><tbody>{trips.map(t=><tr key={t.id}><td><b>{t.vehicleNo}</b></td><td>{t.loadingDate || '—'}</td><td>{t.returnDate || '—'}</td><td>{t.route || '—'}</td><td>{t.weight || '—'}</td><td>{money(amount(t.freight),t.currency || 'PKR')}</td><td>{money(amount(t.profit),t.currency || 'PKR')}</td><td><div className="transport-row-actions"><button type="button" className="secondary" onClick={()=>edit(t)}>Edit</button><button type="button" className="secondary" onClick={()=>print(t)}><Printer size={14}/> Print</button><button type="button" className="delete-btn" onClick={()=>remove(t)}>Delete</button></div></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon"><Truck size={22}/></div><b>No trip cards yet</b><p>Save the first trip card above to start the fleet record.</p></div>}
+      {loading && !trips.length ? <div className="empty-state">Loading trip cards…</div> : trips.length ? <div className="table-wrap"><table><thead><tr><th>Vehicle No.</th><th>Loading Date</th><th>Return Date</th><th>Route / Station</th><th>Weight</th><th>Freight</th><th>Profit</th><th>Actions</th></tr></thead><tbody>{trips.map(t=><tr key={t.id}><td><b>{t.vehicleNo}</b></td><td>{t.loadingDate || '—'}</td><td>{t.returnDate || '—'}</td><td>{t.route || '—'}</td><td>{t.weight || '—'}</td><td>{money(amount(t.freight),t.currency || 'PKR')}</td><td>{money(amount(t.profit),t.currency || 'PKR')}</td><td><div className="transport-row-actions"><button type="button" className="secondary" onClick={()=>edit(t)}>Edit</button>{isOwner && <button type="button" className="secondary" onClick={()=>print(t)}><Printer size={14}/> Print</button>}<button type="button" className="delete-btn" onClick={()=>remove(t)}>Delete</button></div></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon"><Truck size={22}/></div><b>No trip cards yet</b><p>Save the first trip card above to start the fleet record.</p></div>}
     </section>
         </>}
+        {activeView === 'access' && isOwner && <section className="panel transport-trip-list">
+          <div className="panel-head"><div><p className="eyebrow">ACCOUNT PERMISSIONS</p><h2>Grant Login Access</h2><p className="muted">Add an email address and select its role. The user signs in with this same email.</p></div><button type="button" className="secondary" onClick={loadAccess} disabled={accessBusy}>Refresh</button></div>
+          <form className="transport-trailer-search" onSubmit={grantAccess}>
+            <label>Email address<input required type="email" value={accessEmail} onChange={e=>setAccessEmail(e.target.value)} placeholder="person@example.com" /></label>
+            <label>Access role<select value={accessRole} onChange={e=>setAccessRole(e.target.value)}><option value="staff">Staff</option>{isPrimaryOwner && <option value="owner">Additional Owner</option>}</select></label>
+            <button type="submit" className="primary" disabled={accessBusy || !accessEmail.trim()}>Grant Access</button>
+          </form>
+          <div className="transport-section-title"><Users size={17}/> Owners</div>
+          {ownerAccess.map(item=><div className="staff-row" key={item.id}><div><b>{item.email}</b><small>{item.primary ? 'Primary Owner · Full control' : 'Additional Owner · Full Transport Portal access'}</small></div><span className="status paid">{item.primary ? 'Primary Owner' : 'Owner'}</span>{isPrimaryOwner && !item.primary && <button type="button" className="delete-btn" disabled={accessBusy} onClick={()=>revokeAccess('owner',item)}>Revoke</button>}</div>)}
+          <div className="transport-section-title"><Users size={17}/> Staff</div>
+          {staffAccess.map(item=><div className="staff-row" key={item.id}><div><b>{item.email}</b><small>Transport and operational access · {item.active ? 'Active' : 'Inactive'}</small></div><span className="status">Staff</span><button type="button" className="delete-btn" disabled={accessBusy} onClick={()=>revokeAccess('staff',item)}>Revoke</button></div>)}
+          {accessBusy && <p className="muted">Updating access list…</p>}
+          <p className="muted">Staff cannot generate or print trip-card PDFs. Only the Primary Owner can add or remove additional Owners.</p>
+        </section>}
         {activeView === 'reports' && <section className="panel transport-trip-list">
           <div className="panel-head"><div><p className="eyebrow">MONTHLY PERFORMANCE</p><h2>Income & Expense Reports</h2><p className="muted">Monthly figures calculated from saved trip cards, in PKR.</p></div></div>
           {reportMonths.length ? <div className="table-wrap"><table><thead><tr><th>Month</th><th>Trips</th><th>Freight Income</th><th>Total Expenses</th><th>Net Profit</th></tr></thead><tbody>{reportMonths.map(row=><tr key={row.month}><td><b>{row.month}</b></td><td>{row.trips}</td><td>{money(row.freight,'PKR')}</td><td>{money(row.expenses,'PKR')}</td><td>{money(row.profit,'PKR')}</td></tr>)}</tbody></table></div> : <div className="empty-state">No trip records available for reporting.</div>}
