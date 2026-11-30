@@ -15,6 +15,7 @@ const modules = [
   { key: 'buyers', label: 'Buyers', icon: Users },
   { key: 'products', label: 'Products', icon: Package },
   { key: 'payments', label: 'Payments', icon: Wallet },
+  { key: 'import-sales', label: 'Import & Local Sales', icon: Boxes },
   { key: 'inquiries', label: 'Customer inquiries', icon: FileText },
 ];
 const emptyForm = { name: '', country: '', contact: '', email: '', category: '', sku: '', quantity: '', unit: 'MT', currency: 'USD', amount: '', status: 'Pending', reference: '', origin: '', destination: '', date: '', notes: '' };
@@ -39,6 +40,8 @@ function App() {
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [importTab, setImportTab] = useState('import_purchases');
+  const [importForm, setImportForm] = useState({});
   const [mobileNav, setMobileNav] = useState(false);
   const [staffEmail, setStaffEmail] = useState('');
   const [inquiryDraft, setInquiryDraft] = useState({ customerName: '', company: '', product: '', quantity: '', destination: '', message: '' });
@@ -91,7 +94,7 @@ function App() {
     setLoading(true);
     setError('');
     try {
-      const keys = ['suppliers', 'buyers', 'products', 'payments'];
+      const keys = ['suppliers', 'buyers', 'products', 'payments', 'import_purchases', 'import_expenses', 'stock_receipts', 'local_sales'];
       const results = await Promise.all(keys.map(async key => [key, (await api.get('/api/records/' + key)).data.items || []]));
       setRecords(Object.fromEntries(results));
       const inquiryResult = await api.get('/api/inquiries');
@@ -241,6 +244,7 @@ function App() {
       buyers: [],
       products: [],
       payments: [],
+      import_purchases: [], import_expenses: [], stock_receipts: [], local_sales: [],
       ...grouped,
     };
     return { ...safeGrouped, all: Object.entries(grouped).flatMap(([kind, items]) => items.map(record => ({ ...record, recordType: kind }))) };
@@ -260,6 +264,40 @@ function App() {
   }, [dashboardRecords]);
   const dashboardCountryMax = Math.max(1, ...dashboardCountries.map(item => item[1]));
   const filtered = useMemo(() => (records[section] || []).filter(r => JSON.stringify(r).toLowerCase().includes(search.toLowerCase())), [records, section, search]);
+
+  const importTabs = [
+    { key: 'import_purchases', label: 'Import purchases', fields: [['name','Import / invoice reference','text'],['supplier','Foreign supplier','text'],['product','Product','text'],['quantity','Quantity','number'],['unit','Unit (MT, KG, PCS)','text'],['invoiceCurrency','Invoice currency','text'],['invoiceAmount','Foreign invoice amount','number'],['bankPkrAmount','Bank converted amount (PKR)','number'],['bankReference','Bank / LC reference','text'],['date','Invoice date','date'],['notes','Notes','text']] },
+    { key: 'import_expenses', label: 'Import expenses', fields: [['name','Expense reference','text'],['purchaseRef','Import invoice reference','text'],['expenseType','Expense type','text'],['amountPKR','Actual expense (PKR)','number'],['date','Payment date','date'],['notes','Notes','text']] },
+    { key: 'stock_receipts', label: 'Goods received', fields: [['name','Goods receipt reference','text'],['purchaseRef','Import invoice reference','text'],['product','Product','text'],['quantity','Received quantity','number'],['unit','Unit (MT, KG, PCS)','text'],['date','Receipt date','date'],['notes','Warehouse / notes','text']] },
+    { key: 'local_sales', label: 'Local sales', fields: [['name','Sales invoice number','text'],['buyer','Local buyer','text'],['product','Product','text'],['quantity','Quantity sold','number'],['unit','Unit (MT, KG, PCS)','text'],['unitPricePKR','Sale price per unit (PKR)','number'],['receivedPKR','Amount received (PKR)','number'],['date','Sale date','date'],['notes','Notes','text']] },
+  ];
+  const currentImportTab = importTabs.find(t => t.key === importTab) || importTabs[0];
+  const importStock = useMemo(() => {
+    const stock = {};
+    (records.stock_receipts || []).forEach(r => { const k=String(r.product||'').trim().toLowerCase(); if(k) stock[k]=(stock[k]||0)+Number(r.quantity||0); });
+    (records.local_sales || []).forEach(r => { const k=String(r.product||'').trim().toLowerCase(); if(k) stock[k]=(stock[k]||0)-Number(r.quantity||0); });
+    return Object.entries(stock).map(([product,quantity])=>({product,quantity}));
+  }, [records]);
+  const saveImportRecord = async e => {
+    e.preventDefault(); setLoading(true); setError('');
+    const payload = { ...importForm, name: String(importForm.name||'').trim(), createdAt: new Date().toISOString() };
+    if (!payload.name) { setError('Enter a reference or invoice number.'); setLoading(false); return; }
+    if (importTab === 'local_sales') {
+      const available = importStock.find(x=>x.product===String(payload.product||'').trim().toLowerCase())?.quantity || 0;
+      if (Number(payload.quantity||0) <= 0 || Number(payload.quantity||0) > available) { setError('Sale quantity exceeds available stock. Available: '+available); setLoading(false); return; }
+      payload.amountPKR = Number(payload.quantity||0) * Number(payload.unitPricePKR||0);
+      payload.receivedPKR = Number(payload.receivedPKR||0);
+    }
+    if (importTab === 'import_purchases') { payload.quantity=Number(payload.quantity||0); payload.invoiceAmount=Number(payload.invoiceAmount||0); payload.bankPkrAmount=Number(payload.bankPkrAmount||0); }
+    if (importTab === 'import_expenses') payload.amountPKR=Number(payload.amountPKR||0);
+    if (importTab === 'stock_receipts') payload.quantity=Number(payload.quantity||0);
+    try {
+      await api.post('/api/records/'+importTab,payload);
+      setImportForm({}); await loadStaffData(); setNotice(currentImportTab.label+' record saved.');
+    } catch (e) { setError(e?.response?.data?.error || e.message || 'Could not save this record.'); }
+    finally { setLoading(false); }
+  };
+
   const updateForm = (key, value) => setForm(old => ({ ...old, [key]: value }));
   const signIn = mode => {
     sessionStorage.setItem('kki-entry-mode', mode);
@@ -523,7 +561,11 @@ function App() {
             <div className="dashboard-grid advanced-grid"><section className="panel"><div className="panel-head"><div><h2>Business footprint</h2><p className="muted">Countries in your existing partner and trade records</p></div></div>{dashboardCountries.length?<div className="country-list">{dashboardCountries.slice(0,6).map(([country,count])=><div className="country-row" key={country}><span>{country}</span><div className="country-track"><i style={{width:(count/dashboardCountryMax*100)+'%'}}/></div><b>{count}</b></div>)}</div>:<Empty title="No country data yet" text="Country and route information will appear as records are completed."/>}</section><section className="panel"><div className="panel-head"><div><h2>Financial records</h2><p className="muted">Select a currency; no automatic conversion is applied.</p></div><select aria-label="Financial reporting currency" value={dashboardCurrency} onChange={e=>setDashboardCurrency(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></div><div className="finance-lines"><div><span>Payment records</span><b>{money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div><div><span>Payments not marked paid</span><b>{money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency&&!['Paid','Completed'].includes(String(x.status||''))).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div></div><p className="footnote light-footnote">Totals reflect entered record amounts only. They are not audited revenue, profit or cash-flow figures.</p></section></div>
             <div className="dashboard-grid"><section className="panel"><div className="panel-head"><div><h2>Recent trade records</h2><p className="muted">Latest entries in the shared workspace</p></div></div>{all.length ? <div className="activity-list">{all.slice(-7).reverse().map((r,i)=><div className="activity-row" key={r.id||i}><div className="activity-icon"><FileText size={17}/></div><div className="activity-main"><b>{r.name||r.reference||'Business record'}</b><small>{r.kind||'Record'} · {r.country||r.destination||'No location'}</small></div><span className="status">{r.status||'Saved'}</span></div>)}</div> : <Empty title="Your workspace is ready" text="Add suppliers, buyers and products to begin."/ >}</section><section className="panel"><div className="panel-head"><div><h2>Quick actions</h2><p className="muted">Start a common task</p></div></div><div className="quick-actions">{[['suppliers','Add supplier',Building2],['buyers','Add buyer',Users],['inquiries','Review inquiries',FileText]].map(([key,label,Icon])=><button key={key} onClick={()=>{setSection(key);if(key!=='inquiries'){setForm(emptyForm);setModal(true);}}}><Icon size={17}/>{label}<ArrowUpRight size={15}/></button>)}</div></section></div>
             <section className="panel summary-panel"><div><p className="eyebrow">FINANCIAL SNAPSHOT</p><h2>Recorded transaction values</h2><p className="muted">Different currencies are not converted automatically.</p></div><div className="currency-summary"><div><small>USD entries</small><b>{money(all.filter(r=>r.currency==='USD').reduce((s,r)=>s+Number(r.amount||0),0))}</b></div><div><small>PKR entries</small><b>{money(all.filter(r=>r.currency==='PKR').reduce((s,r)=>s+Number(r.amount||0),0),'PKR')}</b></div></div></section>
-          </> : section === 'inquiries' ? <>
+          </> : section === 'import-sales' ? <>
+            <div className="page-heading"><div><p className="eyebrow">INVENTORY & DOMESTIC TRADE</p><h1>Import & Local Sales</h1><p className="muted">Record import costs using the actual PKR bank conversion, receive goods into stock, and record local sales.</p></div><button className="secondary" onClick={loadStaffData}>Refresh</button></div>
+            <div className="subnav-tabs">{importTabs.map(tab=><button key={tab.key} className={importTab===tab.key?'active':''} onClick={()=>{setImportTab(tab.key);setImportForm({});setError('');}}>{tab.label}</button>)}<button className={importTab==='inventory'?'active':''} onClick={()=>{setImportTab('inventory');setError('');}}>Inventory</button></div>
+            {importTab==='inventory' ? <section className="panel table-panel"><div className="panel-head"><div><h2>Available stock</h2><p className="muted">Received quantities less recorded local sales.</p></div></div>{importStock.length?<div className="table-wrap"><table><thead><tr><th>Product</th><th>Available quantity</th></tr></thead><tbody>{importStock.map(x=><tr key={x.product}><td>{x.product}</td><td>{x.quantity}</td></tr>)}</tbody></table></div>:<Empty title="No stock received yet" text="Save a goods receipt to begin tracking inventory."/>}</section> : <div className="import-sales-grid"><section className="panel"><h2>{currentImportTab.label}</h2><p className="muted">{importTab==='import_purchases'?'Keep the foreign invoice amount for reference and enter the bank-confirmed PKR amount separately.':importTab==='import_expenses'?'Enter the actual amount paid in PKR for each import expense.':importTab==='stock_receipts'?'Only goods physically received should be added to inventory.':'Record local customer sales in PKR. Sales are checked against available stock.'}</p><form className="form-grid" onSubmit={saveImportRecord}>{currentImportTab.fields.map(([key,label,type])=><label key={key} className={key==='notes'?'wide':''}>{label}<input required={['name','product','quantity','bankPkrAmount','amountPKR','unitPricePKR'].includes(key)} type={type} min={type==='number'?'0':undefined} step={type==='number'?'any':undefined} value={importForm[key]||''} onChange={e=>setImportForm(old=>({...old,[key]:e.target.value}))} placeholder={label}/></label>)}<div className="wide"><button className="primary" disabled={loading}>{loading?'Saving…':'Save '+currentImportTab.label}</button></div></form></section><section className="panel"><h2>Recent {currentImportTab.label.toLowerCase()}</h2>{(records[importTab]||[]).length?<div className="activity-list">{(records[importTab]||[]).slice(0,8).map(r=><div className="activity-row" key={r.id}><div className="activity-main"><b>{r.name}</b><small>{r.product||r.expenseType||r.buyer||r.purchaseRef||''} · {r.date||''}</small></div><span className="status">{importTab==='import_purchases'?money(r.bankPkrAmount,'PKR'):importTab==='import_expenses'?money(r.amountPKR,'PKR'):importTab==='local_sales'?money(r.amountPKR,'PKR'):String(r.quantity||'')+' '+(r.unit||'')}</span></div>)}</div>:<Empty title="No records yet" text="Your saved entries will appear here."/>}</section></div>}
+                    </> : section === 'inquiries' ? <>
             <div className="page-heading"><div><p className="eyebrow">CUSTOMER RELATIONS</p><h1>Customer inquiries</h1><p className="muted">Review requests and send quotation updates to customer accounts.</p></div><button className="secondary" onClick={loadStaffData}>Refresh</button></div>
             {inquiries.length ? <div className="inquiry-list staff-inquiries">{inquiries.slice().reverse().map(item=><article className="panel inquiry-card" key={item.id}><div className="inquiry-title"><div><b>{item.product}</b><small>{item.company||item.customerName||'Customer'} · {item.customerEmail}</small></div><span className="status">{item.status||'New'}</span></div><p className="muted">Quantity: {item.quantity||'Not specified'} · Destination: {item.destination||'Not specified'}</p>{item.message && <blockquote>{item.message}</blockquote>}{item.aiSummary && <div className="quote-box ai-analysis"><div className="inquiry-title"><small>AI inquiry analysis</small><span className="status">{item.aiPriority || 'Normal'} priority</span></div><p>{item.aiSummary}</p><small>Reason: {item.aiRationale}</small><p><b>Suggested next step:</b> {item.aiNextStep}</p></div>}<div className="form-grid quote-fields"><label>Status<select value={quoteDrafts[item.id]?.status ?? item.status ?? 'New'} onChange={e=>updateQuote(item.id,'status',e.target.value)}>{['New','Under Review','Quoted','In Progress','Closed'].map(s=><option key={s}>{s}</option>)}</select></label><label>Quotation amount<input type="number" min="0" step="0.01" value={quoteDrafts[item.id]?.quotation ?? item.quotation ?? ''} onChange={e=>updateQuote(item.id,'quotation',e.target.value)}/></label><label>Currency<select value={quoteDrafts[item.id]?.currency ?? item.currency ?? 'USD'} onChange={e=>updateQuote(item.id,'currency',e.target.value)}>{['USD','PKR','MYR','EUR','CNY','TRY'].map(c=><option key={c}>{c}</option>)}</select></label><label className="wide">Response / quotation notes<textarea rows="2" value={quoteDrafts[item.id]?.response ?? item.response ?? ''} onChange={e=>updateQuote(item.id,'response',e.target.value)} placeholder="Add quotation details or a message for the customer"/></label></div><div className="ai-actions"><button className="secondary" disabled={!!aiBusy} onClick={()=>runInquiryAssistant(item,'triage')}><BrainCircuit size={15}/>{aiBusy===item.id+':triage'?'Analyzing…':'AI summarize & prioritize'}</button><button className="secondary" disabled={!!aiBusy} onClick={()=>runInquiryAssistant(item,'quote')}><Sparkles size={15}/>{aiBusy===item.id+':quote'?'Drafting…':'AI draft quotation'}</button></div><div className="ai-actions"><button className="primary" onClick={()=>saveQuote(item)}><CheckCircle2 size={16}/> Save customer update</button><button className="delete-btn" onClick={()=>deleteInquiry(item)}><Trash2 size={15}/> Delete inquiry</button></div></article>)}</div> : <div className="panel"><Empty title="No customer inquiries" text="New customer requests will appear here."/></div>}
           </> : section === 'staff' ? <>
