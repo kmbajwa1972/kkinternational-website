@@ -31,7 +31,7 @@ function App() {
   const [loginLinkSent, setLoginLinkSent] = useState(false);
   const [loginCode, setLoginCode] = useState('');
   const [verifyingCode, setVerifyingCode] = useState(false);
-  const [section, setSection] = useState('dashboard');
+  const [section, setSection] = useState(() => localStorage.getItem('kki-portal-mode') === 'transport' ? 'transport' : 'dashboard');
   const [records, setRecords] = useState({});
   const [inquiries, setInquiries] = useState([]);
   const [staff, setStaff] = useState([]);
@@ -122,9 +122,8 @@ function App() {
     } finally { setLoading(false); }
   };
   useEffect(() => {
-    if ((role === 'owner' || role === 'staff') && sessionStorage.getItem('kki-entry-mode') === 'transport') {
+    if ((role === 'owner' || role === 'staff') && localStorage.getItem('kki-portal-mode') === 'transport') {
       setSection('transport');
-      sessionStorage.removeItem('kki-entry-mode');
     }
     if (role === 'owner' || role === 'staff') loadStaffData();
     if (role === 'customer') loadCustomerData();
@@ -396,7 +395,9 @@ function App() {
   };
   const updateForm = (key, value) => setForm(old => ({ ...old, [key]: value }));
   const signIn = mode => {
+    localStorage.setItem('kki-portal-mode', mode);
     sessionStorage.setItem('kki-entry-mode', mode);
+    setSection(mode === 'transport' ? 'transport' : 'dashboard');
     setEntryMode(mode);
     setLoginLinkSent(false);
     setError('');
@@ -423,7 +424,7 @@ function App() {
       setVerifyingCode(false);
     }
   };
-  const signOut = async () => { await auth.signOut(); setUser(null); setRole(''); setEntryMode('choice'); setInquiries([]); setRecords({}); };
+  const signOut = async () => { await auth.signOut(); localStorage.removeItem('kki-portal-mode'); sessionStorage.removeItem('kki-entry-mode'); setSection('dashboard'); setUser(null); setRole(''); setEntryMode('choice'); setInquiries([]); setRecords({}); };
   const saveRecord = async e => {
     e.preventDefault(); setLoading(true); setError('');
     try {
