@@ -4,7 +4,7 @@ import { api } from './lib/api';
 import TransportDivision from './components/TransportDivision';
 import {
   Anchor, Archive, ArrowDownToLine, ArrowLeft, ArrowUpRight, BarChart3, Boxes, Building2,
-  BrainCircuit, Calculator, CheckCircle2, CircleDollarSign, FileText, Globe2, LayoutDashboard,
+  BrainCircuit, CheckCircle2, CircleDollarSign, FileText, Globe2, LayoutDashboard,
   LogOut, Mail, Menu, Package, Plus, Reply, Search, Send, Ship, ShoppingCart, Sparkles, Trash2, Truck, Users, Wallet, X
 } from 'lucide-react';
 
@@ -18,7 +18,6 @@ const modules = [
   { key: 'shipments', label: 'Shipments', icon: Ship },
   { key: 'payments', label: 'Payments', icon: Wallet },
   { key: 'inquiries', label: 'Customer inquiries', icon: FileText },
-  { key: 'calculator', label: 'Cost calculator', icon: Calculator },
 ];
 const emptyForm = { name: '', country: '', contact: '', email: '', category: '', sku: '', quantity: '', unit: 'MT', currency: 'USD', amount: '', status: 'Pending', reference: '', origin: '', destination: '', date: '', notes: '' };
 const labels = { suppliers: 'Supplier', buyers: 'Buyer', products: 'Product', orders: 'Purchase order', shipments: 'Shipment', payments: 'Payment' };
@@ -47,8 +46,6 @@ function App() {
   const [inquiryDraft, setInquiryDraft] = useState({ customerName: '', company: '', product: '', quantity: '', destination: '', message: '' });
   const [quoteDrafts, setQuoteDrafts] = useState({});
   const [aiBusy, setAiBusy] = useState('');
-  const [calc, setCalc] = useState({ purchase: '1000', purchaseCurrency: 'USD', purchaseRate: '1', freight: '250', freightCurrency: 'USD', freightRate: '1', insurance: '25', insuranceCurrency: 'USD', insuranceRate: '1', duty: '100', dutyCurrency: 'USD', dutyRate: '1', port: '75', portCurrency: 'USD', portRate: '1', transport: '50', transportCurrency: 'USD', transportRate: '1', quantity: '10', sale: '1800', saleCurrency: 'USD', saleRate: '1' });
-  const [reportingCurrency, setReportingCurrency] = useState('USD');
   const currencies = ['USD', 'PKR', 'EUR', 'GBP', 'CNY', 'MYR', 'AED', 'SAR', 'TRY'];
   const [gmailStatus, setGmailStatus] = useState(null);
   const [gmailBusy, setGmailBusy] = useState(false);
@@ -65,7 +62,7 @@ function App() {
   const [emailInquiryDraft, setEmailInquiryDraft] = useState({ company: '', product: '', quantity: '', destination: '' });
 
   const [dashboardRange, setDashboardRange] = useState('90');
-  const [dashboardCurrency, setDashboardCurrency] = useState('USD');
+  const [dashboardCurrency, setDashboardCurrency] = useState('PKR');
 
   useEffect(() => {
     let active = true;
@@ -378,20 +375,7 @@ function App() {
       setError(e?.response?.data?.error || e.message || 'The AI assistant could not complete this task. Please retry.');
     } finally { setAiBusy(''); }
   };
-  const costKeys = ['purchase', 'freight', 'insurance', 'duty', 'port', 'transport'];
-  const convertedAmount = key => {
-    const amount = Number(calc[key] || 0);
-    const currency = calc[key + 'Currency'] || reportingCurrency;
-    const rate = Number(calc[key + 'Rate'] || 0);
-    return currency === reportingCurrency ? amount : amount * rate;
-  };
-  const missingRates = [...costKeys, 'sale'].filter(key => calc[key + 'Currency'] !== reportingCurrency && !(Number(calc[key + 'Rate']) > 0));
-  const cost = costKeys.reduce((sum, key) => sum + convertedAmount(key), 0);
-  const saleValue = convertedAmount('sale');
-  const unitCost = cost / Math.max(1, Number(calc.quantity || 1));
-  const profit = saleValue - cost;
-  const margin = saleValue > 0 ? (profit / saleValue) * 100 : 0;
-  const updateCalc = (key, value) => setCalc(old => ({ ...old, [key]: value }));
+
 
   if (user === undefined) return <div className="loading-screen">Preparing your secure workspace…</div>;
   if (!user) return (
@@ -541,44 +525,8 @@ function App() {
             <div className="stat-grid management-stats"><Stat icon={ShoppingCart} label="Purchase orders" value={dashboardRecords.orders.length} hint="Selected date range"/><Stat icon={Wallet} label="Payment records" value={dashboardRecords.payments.length} hint="Selected date range"/><Stat icon={FileText} label="Open inquiries" value={dashboardInquiries.filter(x=>!['Quoted','Closed'].includes(String(x.status||''))).length} hint="Awaiting action"/><Stat icon={CircleDollarSign} label="Payment value" value={money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)} hint={'Recorded in '+dashboardCurrency}/></div>
             <div className="dashboard-grid advanced-grid"><section className="panel"><div className="panel-head"><div><h2>Trade activity trend</h2><p className="muted">Records added in each of the last six months</p></div></div><div className="trend-chart">{dashboardTrend.map(item=><div className="trend-column" key={item.label}><b>{item.count}</b><div className="trend-track"><span style={{height:(item.count?Math.max(8,item.count/dashboardTrendMax*100):0)+'%'}}/></div><small>{item.label}</small></div>)}</div><div className="chart-legend">Record count only — not sales revenue</div></section><section className="panel"><div className="panel-head"><div><h2>Operational status</h2><p className="muted">Click a line to open its existing module</p></div></div><div className="status-metrics">{[['Orders awaiting action',dashboardRecords.orders.filter(x=>!['Completed','Delivered','Cancelled'].includes(String(x.status||''))).length,'orders'],['Shipments in progress',dashboardRecords.shipments.filter(x=>!['Delivered','Completed','Cancelled'].includes(String(x.status||''))).length,'shipments'],['Payments not marked paid',dashboardRecords.payments.filter(x=>!['Paid','Completed'].includes(String(x.status||''))).length,'payments'],['Inquiries to review',dashboardInquiries.filter(x=>!['Quoted','Closed'].includes(String(x.status||''))).length,'inquiries']].map(([label,value,key])=><button className="status-metric" key={key} onClick={()=>setSection(key)}><span>{label}</span><b>{value}</b><ArrowUpRight size={14}/></button>)}</div></section></div>
             <div className="dashboard-grid advanced-grid"><section className="panel"><div className="panel-head"><div><h2>Business footprint</h2><p className="muted">Countries in your existing partner and trade records</p></div></div>{dashboardCountries.length?<div className="country-list">{dashboardCountries.slice(0,6).map(([country,count])=><div className="country-row" key={country}><span>{country}</span><div className="country-track"><i style={{width:(count/dashboardCountryMax*100)+'%'}}/></div><b>{count}</b></div>)}</div>:<Empty title="No country data yet" text="Country and route information will appear as records are completed."/>}</section><section className="panel"><div className="panel-head"><div><h2>Financial records</h2><p className="muted">Select a currency; no automatic conversion is applied.</p></div><select aria-label="Financial reporting currency" value={dashboardCurrency} onChange={e=>setDashboardCurrency(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></div><div className="finance-lines"><div><span>Purchase order values</span><b>{money(dashboardRecords.orders.filter(x=>(x.currency||'USD')===dashboardCurrency).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div><div><span>Payment records</span><b>{money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div><div><span>Payments not marked paid</span><b>{money(dashboardRecords.payments.filter(x=>(x.currency||'USD')===dashboardCurrency&&!['Paid','Completed'].includes(String(x.status||''))).reduce((s,r)=>s+Number(r.amount||0),0),dashboardCurrency)}</b></div></div><p className="footnote light-footnote">Totals reflect entered record amounts only. They are not audited revenue, profit or cash-flow figures.</p></section></div>
-            <div className="dashboard-grid"><section className="panel"><div className="panel-head"><div><h2>Recent trade records</h2><p className="muted">Latest entries in the shared workspace</p></div></div>{all.length ? <div className="activity-list">{all.slice(-7).reverse().map((r,i)=><div className="activity-row" key={r.id||i}><div className="activity-icon"><FileText size={17}/></div><div className="activity-main"><b>{r.name||r.reference||'Business record'}</b><small>{r.kind||'Record'} · {r.country||r.destination||'No location'}</small></div><span className="status">{r.status||'Saved'}</span></div>)}</div> : <Empty title="Your workspace is ready" text="Add suppliers, buyers and products to begin."/ >}</section><section className="panel"><div className="panel-head"><div><h2>Quick actions</h2><p className="muted">Start a common task</p></div></div><div className="quick-actions">{[['suppliers','Add supplier',Building2],['buyers','Add buyer',Users],['orders','New purchase order',ShoppingCart],['shipments','Track shipment',Truck],['inquiries','Review inquiries',FileText],['calculator','Calculate landed cost',Calculator]].map(([key,label,Icon])=><button key={key} onClick={()=>{setSection(key);if(key!=='calculator'&&key!=='inquiries'){setForm(emptyForm);setModal(true);}}}><Icon size={17}/>{label}<ArrowUpRight size={15}/></button>)}</div></section></div>
+            <div className="dashboard-grid"><section className="panel"><div className="panel-head"><div><h2>Recent trade records</h2><p className="muted">Latest entries in the shared workspace</p></div></div>{all.length ? <div className="activity-list">{all.slice(-7).reverse().map((r,i)=><div className="activity-row" key={r.id||i}><div className="activity-icon"><FileText size={17}/></div><div className="activity-main"><b>{r.name||r.reference||'Business record'}</b><small>{r.kind||'Record'} · {r.country||r.destination||'No location'}</small></div><span className="status">{r.status||'Saved'}</span></div>)}</div> : <Empty title="Your workspace is ready" text="Add suppliers, buyers and products to begin."/ >}</section><section className="panel"><div className="panel-head"><div><h2>Quick actions</h2><p className="muted">Start a common task</p></div></div><div className="quick-actions">{[['suppliers','Add supplier',Building2],['buyers','Add buyer',Users],['orders','New purchase order',ShoppingCart],['shipments','Track shipment',Truck],['inquiries','Review inquiries',FileText]].map(([key,label,Icon])=><button key={key} onClick={()=>{setSection(key);if(key!=='inquiries'){setForm(emptyForm);setModal(true);}}}><Icon size={17}/>{label}<ArrowUpRight size={15}/></button>)}</div></section></div>
             <section className="panel summary-panel"><div><p className="eyebrow">FINANCIAL SNAPSHOT</p><h2>Recorded transaction values</h2><p className="muted">Different currencies are not converted automatically.</p></div><div className="currency-summary"><div><small>USD entries</small><b>{money(all.filter(r=>r.currency==='USD').reduce((s,r)=>s+Number(r.amount||0),0))}</b></div><div><small>PKR entries</small><b>{money(all.filter(r=>r.currency==='PKR').reduce((s,r)=>s+Number(r.amount||0),0),'PKR')}</b></div></div></section>
-          </> : section === 'calculator' ? <>
-            <div className="page-heading"><div><p className="eyebrow">TRADE COSTING</p><h1>Import landed-cost calculator</h1><p className="muted">Estimate the full cost of bringing goods to your warehouse.</p></div></div>
-            <div className="calculator-layout">
-              <section className="panel">
-                <h2>Cost inputs</h2>
-                <p className="muted">Choose a currency for every cost line. Enter the manual exchange rate as reporting-currency units for 1 unit of the selected currency.</p>
-                <label className="reporting-currency">Reporting currency<select value={reportingCurrency} onChange={e=>setReportingCurrency(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
-                <div className="form-grid currency-cost-grid">
-                  {[
-                    ['purchase', 'Goods purchase value'], ['freight', 'International freight'], ['insurance', 'Insurance'],
-                    ['duty', 'Customs duties & taxes'], ['port', 'Port & handling charges'], ['transport', 'Local transportation']
-                  ].map(([key, label]) => <div className="currency-cost-row" key={key}>
-                    <label>{label}<input type="number" min="0" step="0.01" value={calc[key]} onChange={e=>updateCalc(key,e.target.value)}/></label>
-                    <label>Currency<select value={calc[key + 'Currency']} onChange={e=>updateCalc(key + 'Currency',e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
-                    {calc[key + 'Currency'] !== reportingCurrency && <label className="rate-field">Rate: 1 {calc[key + 'Currency']} = {reportingCurrency}<input type="number" min="0" step="0.000001" value={calc[key + 'Rate']} onChange={e=>updateCalc(key + 'Rate',e.target.value)} placeholder="Enter exchange rate"/></label>}
-                  </div>)}
-                  <label>Quantity / units<input type="number" min="0.000001" step="any" value={calc.quantity} onChange={e=>updateCalc('quantity',e.target.value)}/></label>
-                </div>
-                <div className="sale-input-row">
-                  <label>Expected total sale value<input type="number" min="0" step="0.01" value={calc.sale} onChange={e=>updateCalc('sale',e.target.value)}/></label>
-                  <label>Sale currency<select value={calc.saleCurrency} onChange={e=>updateCalc('saleCurrency',e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
-                  {calc.saleCurrency !== reportingCurrency && <label className="rate-field">Rate: 1 {calc.saleCurrency} = {reportingCurrency}<input type="number" min="0" step="0.000001" value={calc.saleRate} onChange={e=>updateCalc('saleRate',e.target.value)} placeholder="Enter exchange rate"/></label>}
-                </div>
-                {missingRates.length > 0 && <p className="rate-warning">Enter a positive exchange rate for: {missingRates.map(k=>k==='sale'?'sale value':k).join(', ')}. Results are estimates until all rates are supplied.</p>}
-                <p className="footnote light-footnote">Exchange rates are entered manually and are not refreshed automatically. Verify each rate and its date before relying on the estimate.</p>
-              </section>
-              <section className="panel result-panel">
-                <div className="result-icon"><Calculator/></div><p className="eyebrow">ESTIMATED RESULTS</p>
-                <h2>{money(cost, reportingCurrency)}</h2><p className="muted">Total landed cost · {reportingCurrency}</p>
-                <div className="result-line"><span>Cost per unit</span><b>{money(unitCost, reportingCurrency)}</b></div>
-                <div className="result-line"><span>Expected sale value</span><b>{money(saleValue, reportingCurrency)}</b></div>
-                <div className="result-line"><span>Gross profit</span><b className={profit>=0?'positive':'negative'}>{money(profit, reportingCurrency)}</b></div>
-                <div className="result-line"><span>Gross margin</span><b>{margin.toFixed(1)}%</b></div>
-                <p className="footnote">{missingRates.length ? 'Some exchange rates are missing. Enter them before using these results.' : 'Estimate only. Confirm duties, taxes, exchange rates and port charges with official sources and your clearing agent.'}</p>
-              </section>
-            </div>
           </> : section === 'inquiries' ? <>
             <div className="page-heading"><div><p className="eyebrow">CUSTOMER RELATIONS</p><h1>Customer inquiries</h1><p className="muted">Review requests and send quotation updates to customer accounts.</p></div><button className="secondary" onClick={loadStaffData}>Refresh</button></div>
             {inquiries.length ? <div className="inquiry-list staff-inquiries">{inquiries.slice().reverse().map(item=><article className="panel inquiry-card" key={item.id}><div className="inquiry-title"><div><b>{item.product}</b><small>{item.company||item.customerName||'Customer'} · {item.customerEmail}</small></div><span className="status">{item.status||'New'}</span></div><p className="muted">Quantity: {item.quantity||'Not specified'} · Destination: {item.destination||'Not specified'}</p>{item.message && <blockquote>{item.message}</blockquote>}{item.aiSummary && <div className="quote-box ai-analysis"><div className="inquiry-title"><small>AI inquiry analysis</small><span className="status">{item.aiPriority || 'Normal'} priority</span></div><p>{item.aiSummary}</p><small>Reason: {item.aiRationale}</small><p><b>Suggested next step:</b> {item.aiNextStep}</p></div>}<div className="form-grid quote-fields"><label>Status<select value={quoteDrafts[item.id]?.status ?? item.status ?? 'New'} onChange={e=>updateQuote(item.id,'status',e.target.value)}>{['New','Under Review','Quoted','In Progress','Closed'].map(s=><option key={s}>{s}</option>)}</select></label><label>Quotation amount<input type="number" min="0" step="0.01" value={quoteDrafts[item.id]?.quotation ?? item.quotation ?? ''} onChange={e=>updateQuote(item.id,'quotation',e.target.value)}/></label><label>Currency<select value={quoteDrafts[item.id]?.currency ?? item.currency ?? 'USD'} onChange={e=>updateQuote(item.id,'currency',e.target.value)}>{['USD','PKR','MYR','EUR','CNY','TRY'].map(c=><option key={c}>{c}</option>)}</select></label><label className="wide">Response / quotation notes<textarea rows="2" value={quoteDrafts[item.id]?.response ?? item.response ?? ''} onChange={e=>updateQuote(item.id,'response',e.target.value)} placeholder="Add quotation details or a message for the customer"/></label></div><div className="ai-actions"><button className="secondary" disabled={!!aiBusy} onClick={()=>runInquiryAssistant(item,'triage')}><BrainCircuit size={15}/>{aiBusy===item.id+':triage'?'Analyzing…':'AI summarize & prioritize'}</button><button className="secondary" disabled={!!aiBusy} onClick={()=>runInquiryAssistant(item,'quote')}><Sparkles size={15}/>{aiBusy===item.id+':quote'?'Drafting…':'AI draft quotation'}</button></div><div className="ai-actions"><button className="primary" onClick={()=>saveQuote(item)}><CheckCircle2 size={16}/> Save customer update</button><button className="delete-btn" onClick={()=>deleteInquiry(item)}><Trash2 size={15}/> Delete inquiry</button></div></article>)}</div> : <div className="panel"><Empty title="No customer inquiries" text="New customer requests will appear here."/></div>}
