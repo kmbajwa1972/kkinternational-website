@@ -309,7 +309,7 @@ Deno.serve(async (req: Request) => {
     if (!serviceKey) return fail('RFQ attachment storage is not configured.',500);
     const admin = createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
     const bucket = 'rfq-attachments';
-    const { data: existingBucket, error: bucketError } = await admin.storage.getBucket(bucket);
+    const { data: existingBucket } = await admin.storage.getBucket(bucket);
     if (!existingBucket) {
       const { error: createError } = await admin.storage.createBucket(bucket,{public:false,fileSizeLimit:10*1024*1024,allowedMimeTypes:Array.from(allowed)});
       if (createError && !String(createError.message||'').toLowerCase().includes('already exists')) return fail('Could not initialize private attachment storage: '+createError.message,500);
@@ -383,9 +383,6 @@ Deno.serve(async (req: Request) => {
           return {...item,attachments};
         }));
         const ids = items.map(x => x.id);
-        const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-        if (!serviceKey) return fail('Supplier quotation service is not configured.', 500);
-        const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
         const { data: links, error: linksError } = ids.length ? await admin.from('supplier_rfq_links').select('rfq_record_id,supplier_id,supplier_name,supplier_email,submitted_at,expires_at,quote').in('rfq_record_id', ids) : { data: [], error: null };
         if (linksError) return fail(linksError.message, 400);
         items = items.map(item => ({ ...item, supplierLinks: (links || []).filter(link => link.rfq_record_id === item.id).map(link => ({ supplierId: link.supplier_id, supplierName: link.supplier_name, email: link.supplier_email, submittedAt: link.submitted_at, expiresAt: link.expires_at, quote: link.quote })), quotations: (links || []).filter(link => link.rfq_record_id === item.id && link.quote).map(link => ({ supplierId: link.supplier_id, supplierName: link.supplier_name, email: link.supplier_email, ...link.quote })) }));
