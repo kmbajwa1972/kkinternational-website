@@ -12,7 +12,7 @@ const json = (data: unknown, status = 200) =>
 const fail = (message: string, status = 400) => json({ error: message }, status);
 
 const OWNER_EMAIL = 'kmbajwa1972@gmail.com';
-const RECORD_TYPES = new Set(['suppliers', 'buyers', 'products', 'orders', 'shipments', 'payments', 'transport_trips', 'import_purchases', 'import_expenses', 'stock_receipts', 'local_sales']);
+const RECORD_TYPES = new Set(['suppliers', 'buyers', 'products', 'orders', 'shipments', 'payments', 'transport_trips', 'import_purchases', 'import_expenses', 'stock_receipts', 'local_sales', 'purchase_rfqs']);
 
 function toInquiry(row: Record<string, any>) {
   return {
