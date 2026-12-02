@@ -297,6 +297,9 @@ Deno.serve(async (req: Request) => {
     const rfq = rfqRow.data || {};
     const suppliers = Array.isArray(rfq.suppliers) ? rfq.suppliers : [];
     const excluded = new Set(Array.isArray(body.excludeSupplierIds) ? body.excludeSupplierIds.map(String) : []);
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!serviceKey) return fail('Supplier quotation service is not configured.', 500);
+    const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const expiresAt = new Date(Date.now() + 30*24*60*60*1000).toISOString();
     const links = [];
     for (const supplier of suppliers) {
@@ -304,7 +307,7 @@ Deno.serve(async (req: Request) => {
       const raw = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
       const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
-      const { error: upsertError } = await supabase.from('supplier_rfq_links').upsert({ rfq_record_id: rfqId, supplier_id: String(supplier.id), supplier_name: String(supplier.name || 'Supplier'), supplier_email: String(supplier.email), token_hash: tokenHash, expires_at: expiresAt, submitted_at: null, revoked_at: null, quote: null }, { onConflict: 'rfq_record_id,supplier_id' });
+      const { error: upsertError } = await admin.from('supplier_rfq_links').upsert({ rfq_record_id: rfqId, supplier_id: String(supplier.id), supplier_name: String(supplier.name || 'Supplier'), supplier_email: String(supplier.email), token_hash: tokenHash, expires_at: expiresAt, submitted_at: null, revoked_at: null, quote: null }, { onConflict: 'rfq_record_id,supplier_id' });
       if (upsertError) return fail('Could not create supplier link: '+upsertError.message, 400);
       links.push({ supplierId: String(supplier.id), supplierName: String(supplier.name || 'Supplier'), email: String(supplier.email), url: baseUrl+'/supplier-quote/'+raw });
     }
@@ -322,7 +325,10 @@ Deno.serve(async (req: Request) => {
       let items = (data || []).map(row => ({ id: row.id, ...(row.data || {}), createdAt: row.created_at, updatedAt: row.updated_at }));
       if (kind === 'purchase_rfqs') {
         const ids = items.map(x => x.id);
-        const { data: links, error: linksError } = ids.length ? await supabase.from('supplier_rfq_links').select('rfq_record_id,supplier_id,supplier_name,supplier_email,submitted_at,expires_at,quote').in('rfq_record_id', ids) : { data: [], error: null };
+        const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+        if (!serviceKey) return fail('Supplier quotation service is not configured.', 500);
+        const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+        const { data: links, error: linksError } = ids.length ? await admin.from('supplier_rfq_links').select('rfq_record_id,supplier_id,supplier_name,supplier_email,submitted_at,expires_at,quote').in('rfq_record_id', ids) : { data: [], error: null };
         if (linksError) return fail(linksError.message, 400);
         items = items.map(item => ({ ...item, supplierLinks: (links || []).filter(link => link.rfq_record_id === item.id).map(link => ({ supplierId: link.supplier_id, supplierName: link.supplier_name, email: link.supplier_email, submittedAt: link.submitted_at, expiresAt: link.expires_at, quote: link.quote })), quotations: (links || []).filter(link => link.rfq_record_id === item.id && link.quote).map(link => ({ supplierId: link.supplier_id, supplierName: link.supplier_name, email: link.supplier_email, ...link.quote })) }));
       }
