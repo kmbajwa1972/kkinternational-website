@@ -289,8 +289,9 @@ Deno.serve(async (req: Request) => {
   if (path.startsWith('/api/purchase-rfqs/') && path.endsWith('/supplier-links') && method === 'POST') {
     const denied = requireOwner(); if (denied) return denied;
     const rfqId = path.split('/')[3];
-    const baseUrl = String(body.baseUrl || '').replace(/\\/$/, '');
-    if (!/^https:\\/\\//.test(baseUrl)) return fail('A valid Trade Desk base URL is required.');
+    const suppliedBaseUrl = String(body.baseUrl || '');
+    const baseUrl = suppliedBaseUrl.endsWith('/') ? suppliedBaseUrl.slice(0, -1) : suppliedBaseUrl;
+    if (!baseUrl.startsWith('https://')) return fail('A valid Trade Desk base URL is required.');
     const { data: rfqRow, error: rfqError } = await supabase.from('trade_records').select('id,data').eq('id', rfqId).eq('record_type', 'purchase_rfqs').maybeSingle();
     if (rfqError || !rfqRow) return fail('Purchase RFQ not found.', 404);
     const rfq = rfqRow.data || {};
