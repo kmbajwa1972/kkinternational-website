@@ -140,7 +140,15 @@ Deno.serve(async (req: Request) => {
     const { data: record, error: recordError } = await admin.from('trade_records').select('data').eq('id', link.rfq_record_id).eq('record_type', 'purchase_rfqs').maybeSingle();
     if (recordError || !record) return fail('The RFQ is no longer available.', 404);
     const rfq = record.data || {};
-    if (previewMethod === 'GET') return json({ supplierName: link.supplier_name, supplierEmail: link.supplier_email, rfq: { reference: rfq.reference, product: rfq.product, specification: rfq.specification, quantity: rfq.quantity, unit: rfq.unit, destination: rfq.destination, requiredDate: rfq.requiredDate, notes: rfq.notes, currency: rfq.currency }, submitted: Boolean(link.submitted_at), quote: link.quote || null, expiresAt: link.expires_at });
+    if (previewMethod === 'GET') {
+      const attachmentRows = Array.isArray(rfq.attachments) ? rfq.attachments : [];
+      const attachments = [];
+      for (const item of attachmentRows) {
+        const { data: signedFile } = await admin.storage.from('rfq-attachments').createSignedUrl(item.path,3600,{download:item.name});
+        if (signedFile?.signedUrl) attachments.push({name:item.name,path:item.path,size:item.size,mimeType:item.mimeType,url:signedFile.signedUrl});
+      }
+      return json({ supplierName: link.supplier_name, supplierEmail: link.supplier_email, rfq: { reference: rfq.reference, product: rfq.product, specification: rfq.specification, quantity: rfq.quantity, unit: rfq.unit, destination: rfq.destination, requiredDate: rfq.requiredDate, notes: rfq.notes, currency: rfq.currency, attachments }, submitted: Boolean(link.submitted_at), quote: link.quote || null, expiresAt: link.expires_at });
+    }
     const q = preview?.body || {};
     const amount = Number(q.amount), unitPrice = Number(q.unitPrice), deliveryDays = Number(q.deliveryDays);
     const currency = String(q.currency || '').trim().toUpperCase();
@@ -286,6 +294,45 @@ Deno.serve(async (req: Request) => {
     return json({ removed: true });
   }
 
+  if (path === '/api/rfq-attachments/sign' && method === 'POST') {
+    const denied = requireStaff(); if (denied) return denied;
+    const rfqId = String(body.rfqId || '');
+    const filename = String(body.filename || '').replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 140);
+    const contentType = String(body.contentType || '').toLowerCase();
+    const size = Number(body.size || 0);
+    const allowed = new Set(['application/pdf','image/jpeg','image/png','image/webp']);
+    if (!rfqId || !filename || !allowed.has(contentType)) return fail('Only PDF, JPG, PNG and WEBP files can be attached.');
+    if (!Number.isFinite(size) || size <= 0 || size > 10*1024*1024) return fail('Each attachment must be 10 MB or smaller.');
+    const { data: rfqRow } = await supabase.from('trade_records').select('id').eq('id',rfqId).eq('record_type','purchase_rfqs').maybeSingle();
+    if (!rfqRow) return fail('Purchase RFQ not found.',404);
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!serviceKey) return fail('RFQ attachment storage is not configured.',500);
+    const admin = createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
+    const bucket = 'rfq-attachments';
+    const { data: existingBucket, error: bucketError } = await admin.storage.getBucket(bucket);
+    if (!existingBucket) {
+      const { error: createError } = await admin.storage.createBucket(bucket,{public:false,fileSizeLimit:10*1024*1024,allowedMimeTypes:Array.from(allowed)});
+      if (createError && !String(createError.message||'').toLowerCase().includes('already exists')) return fail('Could not initialize private attachment storage: '+createError.message,500);
+    }
+    const path = rfqId+'/'+crypto.randomUUID()+'-'+filename;
+    const { data: signed, error: signError } = await admin.storage.from(bucket).createSignedUploadUrl(path);
+    if (signError || !signed) return fail('Could not prepare secure upload: '+(signError?.message||'Unknown error'),500);
+    return json({path,token:signed.token,filename,contentType,size});
+  }
+
+  if (path === '/api/rfq-attachments/remove' && method === 'POST') {
+    const denied = requireStaff(); if (denied) return denied;
+    const rfqId = String(body.rfqId || '');
+    const paths = Array.isArray(body.paths) ? body.paths.map(String).filter(p=>p.startsWith(rfqId+'/')) : [];
+    if (!rfqId || !paths.length) return json({removed:0});
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!serviceKey) return fail('RFQ attachment storage is not configured.',500);
+    const admin = createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
+    const { error } = await admin.storage.from('rfq-attachments').remove(paths);
+    if (error) return fail('Could not remove RFQ attachments: '+error.message,500);
+    return json({removed:paths.length});
+  }
+
   if (path.startsWith('/api/purchase-rfqs/') && path.endsWith('/supplier-links') && method === 'POST') {
     const denied = requireOwner(); if (denied) return denied;
     const rfqId = path.split('/')[3];
@@ -324,6 +371,17 @@ Deno.serve(async (req: Request) => {
       if (error) return fail(error.message, 400);
       let items = (data || []).map(row => ({ id: row.id, ...(row.data || {}), createdAt: row.created_at, updatedAt: row.updated_at }));
       if (kind === 'purchase_rfqs') {
+        const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+        if (!serviceKey) return fail('RFQ attachment storage is not configured.',500);
+        const admin = createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
+        items = await Promise.all(items.map(async item => {
+          const attachments = [];
+          for (const file of (Array.isArray(item.attachments)?item.attachments:[])) {
+            const {data:signedFile}=await admin.storage.from('rfq-attachments').createSignedUrl(file.path,3600,{download:file.name});
+            attachments.push({...file,url:signedFile?.signedUrl||''});
+          }
+          return {...item,attachments};
+        }));
         const ids = items.map(x => x.id);
         const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
         if (!serviceKey) return fail('Supplier quotation service is not configured.', 500);
@@ -359,6 +417,18 @@ Deno.serve(async (req: Request) => {
     if (method === 'DELETE') {
       const id = path.split('/')[4];
       if (!id) return fail('Record reference is required.');
+      if (kind === 'purchase_rfqs') {
+        const { data: existing } = await supabase.from('trade_records').select('data').eq('record_type',kind).eq('id',id).maybeSingle();
+        if (!existing) return fail('Record not found.',404);
+        const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+        if (!serviceKey) return fail('RFQ attachment storage is not configured.',500);
+        const admin = createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
+        const paths = Array.isArray(existing.data?.attachments) ? existing.data.attachments.map(x=>x.path).filter(Boolean) : [];
+        if (paths.length) {
+          const { error: removeError } = await admin.storage.from('rfq-attachments').remove(paths);
+          if (removeError) return fail('Could not remove RFQ attachments: '+removeError.message,500);
+        }
+      }
       const { data, error } = await supabase.from('trade_records').delete().eq('record_type', kind).eq('id', id).select('id').maybeSingle();
       if (error) return fail(error.message, 400);
       if (!data) return fail('Record not found.', 404);
