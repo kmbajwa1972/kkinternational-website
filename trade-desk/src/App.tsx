@@ -514,7 +514,7 @@ function App() {
     if(!window.confirm('Generate private quotation links and email this RFQ separately to '+targets.length+' supplier(s)?'))return;
     setRfqBusy(rfq.id);setError('');
     try {
-      const generated=await api.post('/api/purchase-rfqs/'+encodeURIComponent(rfq.id)+'/supplier-links',{baseUrl:window.location.origin});
+      const generated=await api.post('/api/purchase-rfqs/'+encodeURIComponent(rfq.id)+'/supplier-links',{baseUrl:window.location.origin,excludeSupplierIds:sent.map(x=>String(x.supplierId))});
       for(const link of generated.data.links){
         const supplier=(rfq.suppliers||[]).find(x=>String(x.id)===link.supplierId);
         if(!supplier||sent.some(x=>x.supplierId===link.supplierId))continue;
@@ -817,16 +817,8 @@ function App() {
                 {(rfq.suppliers||[]).map(supplier=>{const q=(rfq.quotations||[]).find(x=>x.supplierId===supplier.id);const key=rfq.id+':'+supplier.id;return <div className="panel" key={supplier.id}>
                   <b>{supplier.name}</b><small className="muted"> · {supplier.email||'Email missing'} · {(rfq.sentTo||[]).some(x=>x.supplierId===supplier.id)?'Sent':'Not sent'}</small>
                   {q&&<p>{q.currency} {Number(q.amount||0).toLocaleString()} total · {Number(q.unitPrice||0).toLocaleString()} per unit · Delivery {q.deliveryDays||'—'} days · Validity {q.validity||'—'} · {q.paymentTerms||'Terms not entered'}</p>}
-                  <div className="form-grid">
-                    <label>Total quoted amount<input type="number" min="0" step="any" value={rfqQuotes[key]?.amount??q?.amount??''} onChange={e=>setRfqQuotes(x=>({...x,[key]:{...(x[key]||{}),amount:e.target.value}}))}/></label>
-                    <label>Currency<select value={rfqQuotes[key]?.currency??q?.currency??rfq.currency} onChange={e=>setRfqQuotes(x=>({...x,[key]:{...(x[key]||{}),currency:e.target.value}}))}>{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
-                    <label>Unit price<input type="number" min="0" step="any" value={rfqQuotes[key]?.unitPrice??q?.unitPrice??''} onChange={e=>setRfqQuotes(x=>({...x,[key]:{...(x[key]||{}),unitPrice:e.target.value}}))}/></label>
-                    <label>Delivery days<input type="number" min="0" value={rfqQuotes[key]?.deliveryDays??q?.deliveryDays??''} onChange={e=>setRfqQuotes(x=>({...x,[key]:{...(x[key]||{}),deliveryDays:e.target.value}}))}/></label>
-                    <label>Validity<input value={rfqQuotes[key]?.validity??q?.validity??''} onChange={e=>setRfqQuotes(x=>({...x,[key]:{...(x[key]||{}),validity:e.target.value}}))}/></label>
-                    <label>Payment terms<input value={rfqQuotes[key]?.paymentTerms??q?.paymentTerms??''} onChange={e=>setRfqQuotes(x=>({...x,[key]:{...(x[key]||{}),paymentTerms:e.target.value}}))}/></label>
-                    <label className="wide">Notes<input value={rfqQuotes[key]?.notes??q?.notes??''} onChange={e=>setRfqQuotes(x=>({...x,[key]:{...(x[key]||{}),notes:e.target.value}}))}/></label>
-                  </div>
-                  <div className="ai-actions"><button className="secondary" disabled={rfqBusy===rfq.id} onClick={()=>saveRfqQuote(rfq,supplier)}>Save quotation</button>{q&&<button className="primary" disabled={rfqBusy===rfq.id||rfq.status==='Approved'} onClick={()=>approveRfqSupplier(rfq,q)}>Approve & link to Import Purchases</button>}</div>
+                  <p className="muted">{q?'Quotation received through the supplier link.':'Waiting for supplier to submit through their private link.'}</p>
+                  {q&&<div className="ai-actions"><button className="primary" disabled={rfqBusy===rfq.id||rfq.status==='Approved'} onClick={()=>approveRfqSupplier(rfq,q)}>Approve & link to Import Purchases</button></div>}
                 </div>})}
                 {rfq.linkedImportReference&&<p className="notice">Linked Import Purchase: {rfq.linkedImportReference} · Supplier: {rfq.approvedSupplier}</p>}
               </article>) : <Empty title="No internal Purchase RFQs" text="Create the first supplier RFQ above."/>}
