@@ -31,7 +31,7 @@ function toInquiry(row: Record<string, any>) {
 
 function b64bytes(v:string){const s=atob(v);return Uint8Array.from(s,c=>c.charCodeAt(0));}
 function b64(v:Uint8Array){return btoa(Array.from(v,x=>String.fromCharCode(x)).join(''));}
-function b64url(v:Uint8Array){return b64(v).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');}
+function b64url(v:Uint8Array){return b64(v).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
 function decode64url(v:string){const s=v.replace(/-/g,'+').replace(/_/g,'/');return new TextDecoder().decode(b64bytes(s+'='.repeat((4-s.length%4)%4)));}
 function hdr(h:any[],n:string){return h.find(x=>x.name?.toLowerCase()===n.toLowerCase())?.value||'';}
 function mime(payload:any,type:string):string{if(!payload)return '';if(payload.mimeType===type&&payload.body?.data){try{return decode64url(payload.body.data)}catch{return ''}}for(const p of payload.parts||[]){const v=mime(p,type);if(v)return v}return ''}
