@@ -249,7 +249,7 @@ Deno.serve(async (req: Request) => {
   if(path==='/api/email/send'&&method==='POST'){
     const denied=requireStaff();if(denied)return denied;
     try{const to=String(body.to||'').trim(),subject=String(body.subject||'').replace(/[\\r\\n]+/g,' ').trim(),message=String(body.body||'').trim();
-      if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to))return fail('Enter a valid recipient email address.');if(!message)return fail('Email message cannot be empty.');
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return fail('Enter a valid recipient email address.');if(!message)return fail('Email message cannot be empty.');
       const text64=b64(new TextEncoder().encode(message)),raw='To: '+to+'\\r\\nSubject: '+(subject||'(no subject)')+'\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/plain; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n'+(body.inReplyTo?'In-Reply-To: '+String(body.inReplyTo).replace(/[\\r\\n]+/g,' ')+'\\r\\n':'')+(body.references?'References: '+String(body.references).replace(/[\\r\\n]+/g,' ')+'\\r\\n':'')+'\\r\\n'+text64;
       const payload:any={raw:b64url(new TextEncoder().encode(raw))};if(body.threadId)payload.threadId=String(body.threadId);
       const sent:any=await gmail(supabase,'messages/send','POST',payload);return json({sent:true,id:sent.id,threadId:sent.threadId});
