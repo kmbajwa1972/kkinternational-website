@@ -12,7 +12,7 @@ const json = (data: unknown, status = 200) =>
 const fail = (message: string, status = 400) => json({ error: message }, status);
 
 const OWNER_EMAIL = 'kmbajwa1972@gmail.com';
-const RECORD_TYPES = new Set(['suppliers', 'buyers', 'products', 'orders', 'shipments', 'payments', 'transport_trips']);
+const RECORD_TYPES = new Set(['suppliers', 'buyers', 'products', 'orders', 'shipments', 'payments', 'transport_trips', 'import_purchases', 'import_expenses', 'stock_receipts', 'local_sales']);
 
 function toInquiry(row: Record<string, any>) {
   return {
@@ -35,16 +35,36 @@ function b64url(v:Uint8Array){return b64(v).replace(/\\+/g,'-').replace(/\\//g,'
 function decode64url(v:string){const s=v.replace(/-/g,'+').replace(/_/g,'/');return new TextDecoder().decode(b64bytes(s+'='.repeat((4-s.length%4)%4)));}
 function hdr(h:any[],n:string){return h.find(x=>x.name?.toLowerCase()===n.toLowerCase())?.value||'';}
 function mime(payload:any,type:string):string{if(!payload)return '';if(payload.mimeType===type&&payload.body?.data){try{return decode64url(payload.body.data)}catch{return ''}}for(const p of payload.parts||[]){const v=mime(p,type);if(v)return v}return ''}
+function decodeHtmlEntities(value:string){
+ return value.replace(/&nbsp;|&#160;/gi,' ')
+  .replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>')
+  .replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'")
+  .replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Math.min(0x10ffff,Number(n))))
+  .replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(Math.min(0x10ffff,parseInt(n,16))));
+}
+function htmlToPlainText(value:string){
+ const text=value
+  .replace(/<!--[\s\S]*?-->/g,' ')
+  .replace(/<(style|script|head|title)[^>]*>[\s\S]*?<\/(style|script|head|title)\s*>/gi,' ')
+  .replace(/<br\s*\/?\s*>/gi,'\n')
+  .replace(/<\/(p|div|section|article|tr|table|h[1-6]|li|blockquote)\s*>/gi,'\n')
+  .replace(/<li\b[^>]*>/gi,'• ')
+  .replace(/<img\b[^>]*alt=["']([^"']*)["'][^>]*>/gi,' $1 ')
+  .replace(/<a\b[^>]*>/gi,'').replace(/<\/a\s*>/gi,'')
+  .replace(/<[^>]+>/g,' ').replace(/\r/g,'');
+ return decodeHtmlEntities(text).replace(/[ \t]+/g,' ').replace(/ *\n */g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+}
 function cleanEmailText(value:string){
  let text=value;
+ if(/<(?:!doctype\s+html|html|body|style|table|div|p|span|meta|head)\b/i.test(text)||/<[a-z][^>]*>/i.test(text))text=htmlToPlainText(text);
  const markers=['read in browser','view in browser','privacy policy','if you no longer wish to receive','unsubscribe here','unsubscribe from these emails'];
  const lower=text.toLowerCase();
  const positions=markers.map(m=>lower.indexOf(m)).filter(i=>i>=0);
  if(positions.length) text=text.slice(0,Math.min(...positions));
- text=text.replace(/copyright\\s+\\d{4}[^\\n]*/gi,'').replace(/\\n{3,}/g,'\\n\\n').trim();
+ text=text.replace(/copyright\s+\d{4}[^\n]*/gi,'').replace(/\n{3,}/g,'\n\n').trim();
  return text;
 }
-function plainBody(payload:any){const p=mime(payload,'text/plain');if(p)return cleanEmailText(p);return cleanEmailText(mime(payload,'text/html').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').trim());}
+function plainBody(payload:any){const p=mime(payload,'text/plain');if(p)return cleanEmailText(p);return cleanEmailText(mime(payload,'text/html'));}
 async function gmailToken(db:any){
  const {data:c,error}=await db.from('gmail_oauth_connections').select('encrypted_refresh_token,iv').eq('id','owner').maybeSingle();
  if(error)throw error;if(!c)throw new Error('Gmail is not connected. Connect Gmail from Email Centre.');
