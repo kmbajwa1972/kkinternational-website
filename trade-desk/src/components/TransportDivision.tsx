@@ -202,6 +202,79 @@ export default function TransportDivision({ api, role = 'staff', email = '' }: {
   };
   const print = (trip: Trip) => { setSelected(trip); window.setTimeout(() => window.print(), 100); };
 
+  const downloadReportPdf = () => {
+    const lines = [
+      'K.K. INTERNATIONAL - TRANSPORT DIVISION',
+      'MONTHLY INCOME & EXPENSE REPORT',
+      'Currency: PKR',
+      'Generated: ' + new Date().toLocaleString('en-GB'),
+      '',
+      'MONTHLY SUMMARY',
+      'Month             Trips       Freight (PKR)       Expenses (PKR)       Net Profit (PKR)',
+      ...reportMonths.map(row => `${row.month.padEnd(17)} ${String(row.trips).padStart(5)} ${row.freight.toLocaleString('en-PK').padStart(19)} ${row.expenses.toLocaleString('en-PK').padStart(20)} ${row.profit.toLocaleString('en-PK').padStart(20)}`),
+      '',
+      'TRIP DETAIL',
+      'Date          Trailer No.       Route / Station',
+      'Freight (PKR)     Driver Exp (PKR)     Other Expenses (PKR)     Net Profit (PKR)',
+      ...[...trips].sort((a,b) => (a.loadingDate || '').localeCompare(b.loadingDate || '')).flatMap(t => {
+        const otherExpenses = expenseFields.reduce((sum,[key]) => sum + amount(t[key] as string),0);
+        const driverExpense = amount(t.driverExp);
+        const total = otherExpenses + driverExpense;
+        const route = (t.route || '-').slice(0, 48);
+        return [
+          `${(t.loadingDate || '-').padEnd(14)} ${(t.vehicleNo || '-').padEnd(17)} ${route}`,
+          `Freight: ${amount(t.freight).toLocaleString('en-PK')}     Driver: ${driverExpense.toLocaleString('en-PK')}     Other: ${otherExpenses.toLocaleString('en-PK')}     Profit: ${(amount(t.freight)-total).toLocaleString('en-PK')}`,
+          ''
+        ];
+      }),
+      '',
+      'Driver expense is included in total expenses and net profit.'
+    ];
+    const safe = (value: string) => value.normalize('NFKD').replace(/[^\\x20-\\x7E]/g, '-').replace(/\\\\/g, '\\\\\\\\').replace(/\\(/g, '\\\\(').replace(/\\)/g, '\\\\)');
+    const pageLines: string[][] = [];
+    for (let i = 0; i < lines.length; i += 48) pageLines.push(lines.slice(i, i + 48));
+    if (!pageLines.length) pageLines.push(['No transport records.']);
+    const objects: string[] = [];
+    objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+    objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+    const pageRefs: string[] = [];
+    pageLines.forEach((pageLinesForPage, index) => {
+      const pageId = 4 + index * 2;
+      const contentId = pageId + 1;
+      pageRefs.push(`${pageId} 0 R`);
+      const commands = ['BT', '/F1 9 Tf', '42 800 Td', '12 TL'];
+      pageLinesForPage.forEach((line, lineIndex) => {
+        if (lineIndex > 0) commands.push('T*');
+        commands.push(`(${safe(line)}) Tj`);
+      });
+      commands.push('ET');
+      const stream = commands.join('\\n');
+      objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`;
+      objects[contentId] = `<< /Length ${new TextEncoder().encode(stream).length} >>\\nstream\\n${stream}\\nendstream`;
+    });
+    objects[2] = `<< /Type /Pages /Kids [${pageRefs.join(' ')}] /Count ${pageRefs.length} >>`;
+    let pdf = '%PDF-1.4\\n';
+    const offsets = [0];
+    for (let id = 1; id < objects.length; id++) {
+      offsets[id] = new TextEncoder().encode(pdf).length;
+      pdf += `${id} 0 obj\\n${objects[id]}\\nendobj\\n`;
+    }
+    const xrefOffset = new TextEncoder().encode(pdf).length;
+    pdf += `xref\\n0 ${objects.length}\\n0000000000 65535 f \\n`;
+    for (let id = 1; id < objects.length; id++) pdf += `${String(offsets[id]).padStart(10,'0')} 00000 n \\n`;
+    pdf += `trailer\\n<< /Size ${objects.length} /Root 1 0 R >>\\nstartxref\\n${xrefOffset}\\n%%EOF`;
+    const blob = new Blob([new TextEncoder().encode(pdf)], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'KK-International-Transport-Report.pdf';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
+
+
   return <div className="transport-layout">
     <aside className="transport-sidebar">
       <div className="transport-sidebar-brand"><div className="transport-brand-mark"><Truck size={22}/></div><div><b>K.K. INTERNATIONAL</b><small>TRANSPORT DIVISION</small></div></div>
@@ -298,13 +371,13 @@ export default function TransportDivision({ api, role = 'staff', email = '' }: {
       <div className="transport-section-title"><ClipboardList size={17}/> Expense Details</div>
       <div className="form-grid transport-expenses">
         {expenseFields.map(([key,label])=><label key={key}>{label}<input type="number" min="0" step="0.01" value={String(form[key] ?? '')} onChange={e=>update(key,e.target.value)} placeholder="0.00"/></label>)}
+        <label>Driver Expense<input type="number" min="0" step="0.01" value={form.driverExp} onChange={e=>update('driverExp',e.target.value)} placeholder="0.00"/></label>
       </div>
       <div className="transport-total"><span>Total Expense (including Driver Exp)</span><strong>{money(totalExpense,form.currency)}</strong></div>
       <div className="transport-section-title"><CheckCircle2 size={17}/> Financial Summary</div>
       <div className="form-grid">
         <label>Freight<input type="number" min="0" step="0.01" value={form.freight} onChange={e=>update('freight',e.target.value)}/></label>
         <label>Advance<input type="number" min="0" step="0.01" value={form.advance} onChange={e=>update('advance',e.target.value)}/></label>
-        <label>Driver Exp<input type="number" min="0" step="0.01" value={form.driverExp} onChange={e=>update('driverExp',e.target.value)}/></label>
         <label>Balance (Freight − Advance)<input readOnly value={money(balance,form.currency)}/></label>
       </div>
       <div className="transport-profit"><span>Estimated Trip Profit</span><strong>{money(profit,form.currency)}</strong></div>
@@ -331,7 +404,7 @@ export default function TransportDivision({ api, role = 'staff', email = '' }: {
           <p className="muted">Staff cannot generate or print trip-card PDFs. Only the Primary Owner can add or remove additional Owners.</p>
         </section>}
         {activeView === 'reports' && <section className="panel transport-trip-list">
-          <div className="panel-head"><div><p className="eyebrow">MONTHLY PERFORMANCE</p><h2>Income & Expense Reports</h2><p className="muted">Monthly figures calculated from saved trip cards, in PKR.</p></div></div>
+          <div className="panel-head"><div><p className="eyebrow">MONTHLY PERFORMANCE</p><h2>Income & Expense Reports</h2><p className="muted">Monthly figures calculated from saved trip cards, in PKR.</p></div><button type="button" className="primary" onClick={downloadReportPdf}>Download PDF</button></div>
           {reportMonths.length ? <div className="table-wrap"><table><thead><tr><th>Month</th><th>Trips</th><th>Freight Income</th><th>Total Expenses</th><th>Net Profit</th></tr></thead><tbody>{reportMonths.map(row=><tr key={row.month}><td><b>{row.month}</b></td><td>{row.trips}</td><td>{money(row.freight,'PKR')}</td><td>{money(row.expenses,'PKR')}</td><td>{money(row.profit,'PKR')}</td></tr>)}</tbody></table></div> : <div className="empty-state">No trip records available for reporting.</div>}
         </section>}
       </div>
