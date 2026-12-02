@@ -79,6 +79,7 @@ function App() {
   const [inquiryDraft, setInquiryDraft] = useState({ customerName: '', company: '', product: '', quantity: '', destination: '', message: '' });
   const [quoteDrafts, setQuoteDrafts] = useState({});
   const [rfqDraft, setRfqDraft] = useState({ product:'', specification:'', quantity:'', unit:'MT', destination:'', requiredDate:'', currency:'USD', notes:'', supplierIds:[] });
+  const [editingRfqId, setEditingRfqId] = useState('');
   const [rfqQuotes, setRfqQuotes] = useState({});
   const [rfqBusy, setRfqBusy] = useState('');
   const [aiBusy, setAiBusy] = useState('');
@@ -502,11 +503,43 @@ function App() {
     e.preventDefault(); setRfqBusy('create'); setError('');
     const suppliers=(records.suppliers||[]).filter(x=>rfqDraft.supplierIds.includes(String(x.id)));
     if(!suppliers.length){setError('Select at least one supplier.');setRfqBusy('');return;}
-    const reference='PRFQ-'+new Date().toISOString().slice(0,10).replaceAll('-','')+'-'+String(Date.now()).slice(-5);
-    const payload={name:reference,reference,...rfqDraft,quantity:Number(rfqDraft.quantity),supplierIds:suppliers.map(x=>String(x.id)),suppliers:suppliers.map(x=>({id:String(x.id),name:x.name,email:x.email||''})),quotations:[],sentTo:[],status:'Draft',createdAt:new Date().toISOString(),createdBy:user.email};
-    try{await api.post('/api/records/purchase_rfqs',payload);setRfqDraft({product:'',specification:'',quantity:'',unit:'MT',destination:'',requiredDate:'',currency:'USD',notes:'',supplierIds:[]});await loadStaffData();setNotice('Internal RFQ '+reference+' created.');}
-    catch(e){setError(e?.response?.data?.error||e.message||'Could not create RFQ.');}finally{setRfqBusy('');}
+    const editing=(records.purchase_rfqs||[]).find(x=>x.id===editingRfqId);
+    const reference=editing?.reference||('PRFQ-'+new Date().toISOString().slice(0,10).replaceAll('-','')+'-'+String(Date.now()).slice(-5));
+    const payload={...(editing||{}),name:reference,reference,...rfqDraft,quantity:Number(rfqDraft.quantity),supplierIds:suppliers.map(x=>String(x.id)),suppliers:suppliers.map(x=>({id:String(x.id),name:x.name,email:x.email||''}))};
+    try{
+      if(editing){await api.put('/api/records/purchase_rfqs/'+encodeURIComponent(editing.id),payload);setNotice('RFQ '+reference+' updated.');}
+      else {await api.post('/api/records/purchase_rfqs', {...payload,quotations:[],sentTo:[],status:'Draft',createdAt:new Date().toISOString(),createdBy:user.email});setNotice('Internal RFQ '+reference+' created.');}
+      setRfqDraft({product:'',specification:'',quantity:'',unit:'MT',destination:'',requiredDate:'',currency:'USD',notes:'',supplierIds:[]});setEditingRfqId('');await loadStaffData();
+    }
+    catch(e){setError(e?.response?.data?.error||e.message||'Could not save RFQ.');}finally{setRfqBusy('');}
   };
+  const editPurchaseRfq = rfq => {
+    if((rfq.sentTo||[]).length || (rfq.quotations||[]).length || rfq.status==='Approved'){
+      setError('Only RFQs with no supplier emails sent or quotations received can be edited.');return;
+    }
+    setRfqDraft({product:rfq.product||'',specification:rfq.specification||'',quantity:String(rfq.quantity??''),unit:rfq.unit||'MT',destination:rfq.destination||'',requiredDate:rfq.requiredDate||'',currency:rfq.currency||'USD',notes:rfq.notes||'',supplierIds:(rfq.suppliers||[]).map(s=>String(s.id))});
+    setEditingRfqId(rfq.id);setError('');setNotice('Editing '+rfq.reference+'. Update the fields above and save changes.');
+    window.scrollTo({top:0,behavior:'smooth'});
+  };
+  const cancelEditPurchaseRfq = () => {
+    setRfqDraft({product:'',specification:'',quantity:'',unit:'MT',destination:'',requiredDate:'',currency:'USD',notes:'',supplierIds:[]});
+    setEditingRfqId('');
+  };
+  const deletePurchaseRfq = async rfq => {
+    const sentCount=(rfq.sentTo||[]).length;
+    const warning=sentCount
+      ? 'Delete '+rfq.reference+' permanently? '+sentCount+' supplier email(s) have already been sent. Their private quotation links will stop working, but sent emails cannot be recalled.'
+      : 'Delete '+rfq.reference+' permanently? This also removes its private quotation links.';
+    if(!window.confirm(warning))return;
+    setRfqBusy(rfq.id);setError('');
+    try{
+      await api.delete('/api/records/purchase_rfqs/'+encodeURIComponent(rfq.id));
+      if(editingRfqId===rfq.id)cancelEditPurchaseRfq();
+      await loadStaffData();setNotice('RFQ '+rfq.reference+' deleted. Any supplier links for it are no longer valid.');
+    }catch(e){setError(e?.response?.data?.error||e.message||'Could not delete RFQ.');}
+    finally{setRfqBusy('');}
+  };
+
   const sendPurchaseRfq = async rfq => {
     const sent=[...(rfq.sentTo||[])],failed=[];
     const targets=(rfq.suppliers||[]).filter(x=>x.email&&!sent.some(y=>y.supplierId===x.id));
@@ -795,7 +828,7 @@ function App() {
             {importTab==='inventory' ? <section className="panel table-panel"><div className="panel-head"><div><h2>Available stock</h2><p className="muted">Received quantities less recorded local sales.</p></div></div>{importStock.length?<div className="table-wrap"><table><thead><tr><th>Product</th><th>Available quantity</th></tr></thead><tbody>{importStock.map(x=><tr key={x.product}><td>{x.product}</td><td>{x.quantity}</td></tr>)}</tbody></table></div>:<Empty title="No stock received yet" text="Save a goods receipt to begin tracking inventory."/>}</section> : <div className="import-sales-grid"><section className="panel"><h2>{currentImportTab.label}</h2><p className="muted">{importTab==='import_purchases'?'Keep the foreign invoice amount for reference and enter the bank-confirmed PKR amount separately.':importTab==='import_expenses'?'Record import expense amounts in PKR; payment status is tracked separately in Payments.':importTab==='stock_receipts'?'Only goods physically received should be added to inventory.':'Record local customer sales in PKR. Sales are checked against available stock.'}</p><form className="form-grid" onSubmit={saveImportRecord}>{currentImportTab.fields.map(([key,label,type])=><label key={key} className={key==='notes'?'wide':''}>{label}{importTab==='import_expenses' && key==='purchaseRef' ? <select required value={importForm.purchaseRef||''} onChange={e=>setImportForm(old=>({...old,purchaseRef:e.target.value}))}><option value=''>Select import invoice</option>{(records.import_purchases||[]).map(p=><option key={p.id||p.name} value={p.name}>{p.name} — {p.supplier||'Supplier'} — {money(p.bankPkrAmount,'PKR')}</option>)}</select> : importTab==='import_purchases' && key==='supplier' ? <select required value={importForm.supplierId||''} onChange={e=>{const selected=(records.suppliers||[]).find(item=>String(item.id)===e.target.value);setImportForm(old=>({...old,supplierId:selected?.id||'',supplier:selected?.name||''}));}}><option value=''>Select foreign supplier</option>{(records.suppliers||[]).map(item=><option key={item.id||item.name} value={item.id}>{item.name}{item.country?' — '+item.country:''}</option>)}</select> : importTab==='local_sales' && key==='buyer' ? <select required value={importForm.buyerId||''} onChange={e=>{const selected=(records.buyers||[]).find(item=>String(item.id)===e.target.value);setImportForm(old=>({...old,buyerId:selected?.id||'',buyer:selected?.name||''}));}}><option value=''>Select local buyer</option>{(records.buyers||[]).map(item=><option key={item.id||item.name} value={item.id}>{item.name}{item.country?' — '+item.country:''}</option>)}</select> : importTab==='stock_receipts' && key==='product' ? <select required value={importForm.productId||''} onChange={e=>{const selected=(records.products||[]).find(item=>String(item.id)===e.target.value);setImportForm(old=>({...old,productId:selected?.id||'',product:selected?.name||''}));}}><option value=''>Select product</option>{(records.products||[]).map(item=><option key={item.id||item.name} value={item.id}>{item.name}{item.sku?' — '+item.sku:''}</option>)}</select> : <input required={['name','product','quantity','bankPkrAmount','amountPKR','unitPricePKR'].includes(key)} type={type} min={type==='number'?'0':undefined} step={type==='number'?'any':undefined} value={importForm[key]||''} onChange={e=>setImportForm(old=>({...old,[key]:e.target.value}))} placeholder={label}/>}</label>)}{importTab==='local_sales' && <div className="wide local-sales-payment-summary"><div><span>Total amount</span><b>Rs. {localSaleTotalPKR.toLocaleString('en-PK',{maximumFractionDigits:2})}</b></div><label><span>Amount received (PKR)</span><input type="number" min="0" step="any" value={importForm.receivedPKR||''} onChange={e=>setImportForm(old=>({...old,receivedPKR:e.target.value}))} placeholder="Amount received"/></label><div className="local-sales-balance"><span>Balance</span><b>Rs. {localSaleBalancePKR.toLocaleString('en-PK',{maximumFractionDigits:2})}</b></div></div>}{importTab==='import_expenses' && <div className="wide consignment-cost-summary"><div><span>Bank converted amount</span><b>= Rs. {bankConvertedAmountPKR.toLocaleString('en-PK',{maximumFractionDigits:2})}</b></div><div><span>Total expenses</span><b>= Rs. {(savedExpensesPKR + currentExpensesPKR).toLocaleString('en-PK',{maximumFractionDigits:2})}</b></div><div className="consignment-total"><span>TOTAL COST OF CONSIGNMENT</span><b>= Rs. {consignmentTotalCostPKR.toLocaleString('en-PK',{maximumFractionDigits:2})}</b></div></div>}<div className="wide"><button className="primary" disabled={loading}>{loading?'Saving…':'Save '+currentImportTab.label}</button></div></form></section><section className="panel"><h2>Recent {currentImportTab.label.toLowerCase()}</h2>{(records[importTab]||[]).length?<div className="activity-list">{(records[importTab]||[]).slice(0,8).map(r=><div className="activity-row" key={r.id}><div className="activity-main"><b>{importTab==='import_expenses'?(r.purchaseRef||r.name):r.name}</b><small>{r.product||r.buyer||r.purchaseRef||''} · {r.date||''}</small></div><span className="status">{importTab==='import_purchases'?money(r.bankPkrAmount,'PKR'):importTab==='import_expenses'?money(r.totalExpensesPKR ?? r.amountPKR,'PKR'):importTab==='local_sales'?money(r.amountPKR,'PKR'):String(r.quantity||'')+' '+(r.unit||'')}</span></div>)}</div>:<Empty title="No records yet" text="Your saved entries will appear here."/>}</section></div>}</>
           : section === 'purchase-rfqs' ? (<>
             <div className="page-heading"><div><p className="eyebrow">PRIVATE PROCUREMENT WORKSPACE</p><h1>Internal Purchase RFQs</h1><p className="muted">Separate from customer inquiries. Only authorized Owners and Staff can access this register.</p></div><button className="secondary" onClick={loadStaffData}>Refresh</button></div>
-            <section className="panel"><h2>Create RFQ</h2><form className="form-grid" onSubmit={createPurchaseRfq}>
+            <section className="panel"><h2>{editingRfqId?'Edit RFQ':'Create RFQ'}</h2><form className="form-grid" onSubmit={createPurchaseRfq}>
               <label>Product / Material<input required value={rfqDraft.product} onChange={e=>setRfqDraft(x=>({...x,product:e.target.value}))}/></label>
               <label>Quantity<input required type="number" min="0.001" step="any" value={rfqDraft.quantity} onChange={e=>setRfqDraft(x=>({...x,quantity:e.target.value}))}/></label>
               <label>Unit<select value={rfqDraft.unit} onChange={e=>setRfqDraft(x=>({...x,unit:e.target.value}))}>{['MT','KG','PCS','BAGS','CONTAINERS'].map(x=><option key={x}>{x}</option>)}</select></label>
@@ -805,13 +838,14 @@ function App() {
               <label className="wide">Specification<textarea rows="2" value={rfqDraft.specification} onChange={e=>setRfqDraft(x=>({...x,specification:e.target.value}))}/></label>
               <label className="wide">Select suppliers (Ctrl-click for multiple)<select multiple size="5" value={rfqDraft.supplierIds} onChange={e=>setRfqDraft(x=>({...x,supplierIds:Array.from(e.target.selectedOptions).map(o=>o.value)}))}>{(records.suppliers||[]).map(x=><option key={x.id} value={String(x.id)}>{x.name}{x.country?' — '+x.country:''}{x.email?' · '+x.email:' · Email missing'}</option>)}</select></label>
               <label className="wide">Notes<textarea rows="2" value={rfqDraft.notes} onChange={e=>setRfqDraft(x=>({...x,notes:e.target.value}))}/></label>
-              <div className="wide"><button className="primary" disabled={rfqBusy==='create'}>{rfqBusy==='create'?'Creating…':'Create Internal RFQ'}</button></div>
+              <div className="wide ai-actions"><button className="primary" disabled={rfqBusy==='create'}>{rfqBusy==='create'?'Saving…':editingRfqId?'Save RFQ Changes':'Create Internal RFQ'}</button>{editingRfqId&&<button type="button" className="secondary" onClick={cancelEditPurchaseRfq}>Cancel Edit</button>}</div>
             </form></section>
             <section className="panel"><div className="panel-head"><div><h2>RFQ Register</h2><p className="muted">Supplier emails are sent individually. Record replies and compare quotations below.</p></div><span className="status">{(records.purchase_rfqs||[]).length} RFQs</span></div>
               {(records.purchase_rfqs||[]).length ? [...records.purchase_rfqs].sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')).map(rfq=><article className="panel inquiry-card" key={rfq.id}>
                 <div className="inquiry-title"><div><b>{rfq.reference} · {rfq.product}</b><small>{rfq.quantity} {rfq.unit} · {rfq.destination||'Destination not set'}</small></div><span className="status">{rfq.status}</span></div>
                 {rfq.specification&&<p>{rfq.specification}</p>}<p className="muted">Suppliers: {(rfq.suppliers||[]).map(x=>x.name).join(', ')} · Emails sent: {(rfq.sentTo||[]).length}</p>
-                <button className="primary" disabled={rfqBusy===rfq.id} onClick={()=>sendPurchaseRfq(rfq)}>Send RFQ individually to suppliers</button>
+                <div className="ai-actions">{!(rfq.sentTo||[]).length&&!(rfq.quotations||[]).length&&rfq.status!=='Approved'&&<button className="secondary" disabled={!!rfqBusy} onClick={()=>editPurchaseRfq(rfq)}>Edit RFQ</button>}<button className="delete-btn" disabled={!!rfqBusy} onClick={()=>deletePurchaseRfq(rfq)}><Trash2 size={15}/> Delete RFQ</button></div>
+                <button className="primary" disabled={rfqBusy===rfq.id||(rfq.sentTo||[]).length>0} onClick={()=>sendPurchaseRfq(rfq)}>Send RFQ individually to suppliers</button>
                 <h3>Quotation comparison</h3>
                 {(rfq.quotations||[]).length>0 && <div className="table-wrap"><table><thead><tr><th>Supplier</th><th>Total quote</th><th>Unit price</th><th>Delivery</th><th>Validity</th><th>Payment terms</th></tr></thead><tbody>{(rfq.quotations||[]).slice().sort((a,b)=>a.currency===b.currency?Number(a.amount)-Number(b.amount):a.currency.localeCompare(b.currency)).map(q=><tr key={q.supplierId}><td><b>{q.supplierName}</b></td><td>{q.currency} {Number(q.amount||0).toLocaleString()}</td><td>{Number(q.unitPrice||0).toLocaleString()}</td><td>{q.deliveryDays||'—'} days</td><td>{q.validity||'—'}</td><td>{q.paymentTerms||'—'}</td></tr>)}</tbody></table></div>}
                 {(rfq.suppliers||[]).map(supplier=>{const q=(rfq.quotations||[]).find(x=>x.supplierId===supplier.id);const key=rfq.id+':'+supplier.id;return <div className="panel" key={supplier.id}>
