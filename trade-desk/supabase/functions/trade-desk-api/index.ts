@@ -317,7 +317,14 @@ Deno.serve(async (req: Request) => {
     if (method === 'GET') {
       const { data, error } = await supabase.from('trade_records').select('*').eq('record_type', kind).order('created_at', { ascending: false }).limit(100);
       if (error) return fail(error.message, 400);
-      return json({ items: (data || []).map(row => ({ id: row.id, ...(row.data || {}), createdAt: row.created_at, updatedAt: row.updated_at })) });
+      let items = (data || []).map(row => ({ id: row.id, ...(row.data || {}), createdAt: row.created_at, updatedAt: row.updated_at }));
+      if (kind === 'purchase_rfqs') {
+        const ids = items.map(x => x.id);
+        const { data: links, error: linksError } = ids.length ? await supabase.from('supplier_rfq_links').select('rfq_record_id,supplier_id,supplier_name,supplier_email,submitted_at,expires_at,quote').in('rfq_record_id', ids) : { data: [], error: null };
+        if (linksError) return fail(linksError.message, 400);
+        items = items.map(item => ({ ...item, supplierLinks: (links || []).filter(link => link.rfq_record_id === item.id).map(link => ({ supplierId: link.supplier_id, supplierName: link.supplier_name, email: link.supplier_email, submittedAt: link.submitted_at, expiresAt: link.expires_at, quote: link.quote })), quotations: (links || []).filter(link => link.rfq_record_id === item.id && link.quote).map(link => ({ supplierId: link.supplier_id, supplierName: link.supplier_name, email: link.supplier_email, ...link.quote })) }));
+      }
+      return json({ items });
     }
     if (method === 'POST') {
       const name = String(body.name || '').trim();
