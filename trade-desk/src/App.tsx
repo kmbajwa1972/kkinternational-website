@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { auth } from './lib/auth';
 import { api } from './lib/api';
+import { supabase } from './lib/supabase';
 import TransportDivision from './components/TransportDivision';
 import {
   Anchor, Archive, ArrowDownToLine, ArrowLeft, ArrowUpRight, BarChart3, Boxes, Building2,
@@ -37,7 +38,7 @@ function SupplierQuotationPage() {
   const rfq=data.rfq;
   return <main className="login-screen"><section className="panel" style={{width:'min(760px,94vw)',margin:'32px auto'}}>
     <p className="eyebrow">K.K. INTERNATIONAL · SUPPLIER RESPONSE</p><h1>Submit your quotation</h1><p className="muted">Hello {data.supplierName}. This private link is for your company only.</p>
-    <div className="quote-box"><h2>{rfq.product}</h2><p><b>RFQ:</b> {rfq.reference}</p><p><b>Quantity:</b> {rfq.quantity} {rfq.unit}</p><p><b>Destination:</b> {rfq.destination||'Not specified'}</p><p><b>Required delivery:</b> {rfq.requiredDate||'Please advise'}</p>{rfq.specification&&<p><b>Specification:</b> {rfq.specification}</p>}{rfq.notes&&<p><b>Buyer notes:</b> {rfq.notes}</p>}</div>
+    <div className="quote-box"><h2>{rfq.product}</h2><p><b>RFQ:</b> {rfq.reference}</p><p><b>Quantity:</b> {rfq.quantity} {rfq.unit}</p><p><b>Destination:</b> {rfq.destination||'Not specified'}</p><p><b>Required delivery:</b> {rfq.requiredDate||'Please advise'}</p>{rfq.specification&&<p><b>Specification:</b> {rfq.specification}</p>}{rfq.notes&&<p><b>Buyer notes:</b> {rfq.notes}</p>}{(rfq.attachments||[]).length>0&&<div><b>RFQ documents</b>{rfq.attachments.map(file=><p key={file.path}><a href={file.url} target="_blank" rel="noreferrer" download>{file.name}</a></p>)}</div>}</div>
     {data.submitted&&<p className="notice">A quotation has already been submitted. You may update it before the link expires.</p>}
     <form className="form-grid" onSubmit={submit}>
       <label>Total quoted amount<input required type="number" min="0.01" step="any" value={draft.amount} onChange={e=>setDraft(x=>({...x,amount:e.target.value}))}/></label>
@@ -81,6 +82,9 @@ function App() {
   const [quoteDrafts, setQuoteDrafts] = useState({});
   const [rfqDraft, setRfqDraft] = useState({ product:'', specification:'', quantity:'', unit:'MT', destination:'', requiredDate:'', currency:'USD', notes:'', supplierIds:[] });
   const [editingRfqId, setEditingRfqId] = useState('');
+  const [rfqAttachments, setRfqAttachments] = useState([]);
+  const [rfqFiles, setRfqFiles] = useState([]);
+  const [rfqRemovedAttachments, setRfqRemovedAttachments] = useState([]);
   const [rfqQuotes, setRfqQuotes] = useState({});
   const [rfqBusy, setRfqBusy] = useState('');
   const [aiBusy, setAiBusy] = useState('');
@@ -521,9 +525,26 @@ function App() {
     const reference=editing?.reference||('PRFQ-'+new Date().toISOString().slice(0,10).replaceAll('-','')+'-'+String(Date.now()).slice(-5));
     const payload={...(editing||{}),name:reference,reference,...rfqDraft,quantity:Number(rfqDraft.quantity),supplierIds:suppliers.map(x=>String(x.id)),suppliers:suppliers.map(x=>({id:String(x.id),name:x.name,email:x.email||''}))};
     try{
-      if(editing){await api.put('/api/records/purchase_rfqs/'+encodeURIComponent(editing.id),payload);setNotice('RFQ '+reference+' updated.');}
-      else {await api.post('/api/records/purchase_rfqs', {...payload,quotations:[],sentTo:[],status:'Draft',createdAt:new Date().toISOString(),createdBy:user.email});setNotice('Internal RFQ '+reference+' created.');}
-      setRfqDraft({product:'',specification:'',quantity:'',unit:'MT',destination:'',requiredDate:'',currency:'USD',notes:'',supplierIds:[]});setEditingRfqId('');await loadStaffData();
+      let saved;
+      if(editing){saved=await api.put('/api/records/purchase_rfqs/'+encodeURIComponent(editing.id),payload);}
+      else {saved=await api.post('/api/records/purchase_rfqs', {...payload,attachments:[],quotations:[],sentTo:[],status:'Draft',createdAt:new Date().toISOString(),createdBy:user.email});}
+      const rfqId=editing?.id||saved.data.id;
+      if(!rfqId)throw new Error('RFQ was saved but its record ID was not returned.');
+      const uploaded=[];
+      for(const file of rfqFiles){
+        const signed=await api.post('/api/rfq-attachments/sign',{rfqId,filename:file.name,contentType:file.type,size:file.size});
+        const {error:uploadError}=await supabase.storage.from('rfq-attachments').uploadToSignedUrl(signed.data.path,signed.data.token,file,{contentType:file.type});
+        if(uploadError)throw uploadError;
+        uploaded.push({path:signed.data.path,name:file.name,size:file.size,mimeType:file.type});
+      }
+      const attachmentMetadata=[...rfqAttachments.map(({url,...item})=>item),...uploaded];
+      if(uploaded.length||rfqRemovedAttachments.length||!editing){
+        await api.put('/api/records/purchase_rfqs/'+encodeURIComponent(rfqId),{...payload,attachments:attachmentMetadata});
+      }
+      if(rfqRemovedAttachments.length)await api.post('/api/rfq-attachments/remove',{rfqId,paths:rfqRemovedAttachments});
+      setRfqDraft({product:'',specification:'',quantity:'',unit:'MT',destination:'',requiredDate:'',currency:'USD',notes:'',supplierIds:[]});
+      setRfqAttachments([]);setRfqFiles([]);setRfqRemovedAttachments([]);setEditingRfqId('');
+      await loadStaffData();setNotice('RFQ '+reference+(uploaded.length?' saved with '+uploaded.length+' attachment(s).':editing?' updated.':' created.'));
     }
     catch(e){setError(e?.response?.data?.error||e.message||'Could not save RFQ.');}finally{setRfqBusy('');}
   };
@@ -532,12 +553,13 @@ function App() {
       setError('Only RFQs with no supplier emails sent or quotations received can be edited.');return;
     }
     setRfqDraft({product:rfq.product||'',specification:rfq.specification||'',quantity:String(rfq.quantity??''),unit:rfq.unit||'MT',destination:rfq.destination||'',requiredDate:rfq.requiredDate||'',currency:rfq.currency||'USD',notes:rfq.notes||'',supplierIds:(rfq.suppliers||[]).map(s=>String(s.id))});
+    setRfqAttachments(rfq.attachments||[]);setRfqFiles([]);setRfqRemovedAttachments([]);
     setEditingRfqId(rfq.id);setError('');setNotice('Editing '+rfq.reference+'. Update the fields above and save changes.');
     window.scrollTo({top:0,behavior:'smooth'});
   };
   const cancelEditPurchaseRfq = () => {
     setRfqDraft({product:'',specification:'',quantity:'',unit:'MT',destination:'',requiredDate:'',currency:'USD',notes:'',supplierIds:[]});
-    setEditingRfqId('');
+    setEditingRfqId('');setRfqAttachments([]);setRfqFiles([]);setRfqRemovedAttachments([]);
   };
   const deletePurchaseRfq = async rfq => {
     const sentCount=(rfq.sentTo||[]).length;
@@ -852,12 +874,19 @@ function App() {
               <label className="wide">Specification<textarea rows="2" value={rfqDraft.specification} onChange={e=>setRfqDraft(x=>({...x,specification:e.target.value}))}/></label>
               <label className="wide">Select suppliers (Ctrl-click for multiple)<select multiple size="5" value={rfqDraft.supplierIds} onChange={e=>setRfqDraft(x=>({...x,supplierIds:Array.from(e.target.selectedOptions).map(o=>o.value)}))}>{(records.suppliers||[]).map(x=><option key={x.id} value={String(x.id)}>{x.name}{x.country?' — '+x.country:''}{x.email?' · '+x.email:' · Email missing'}</option>)}</select></label>
               <label className="wide">Notes<textarea rows="2" value={rfqDraft.notes} onChange={e=>setRfqDraft(x=>({...x,notes:e.target.value}))}/></label>
+              <div className="wide panel">
+                <h3>Attach PDF or images</h3>
+                <p className="muted">Up to 5 files per RFQ · PDF, JPG, PNG or WEBP · Maximum 10 MB per file. Suppliers receive secure download links.</p>
+                <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" onChange={e=>{const chosen=Array.from(e.target.files||[]);const allowed=['application/pdf','image/jpeg','image/png','image/webp'];const valid=chosen.filter(f=>allowed.includes(f.type)&&f.size>0&&f.size<=10*1024*1024);if(valid.length!==chosen.length)setError('Only PDF/JPG/PNG/WEBP files up to 10 MB each are allowed.');if(rfqAttachments.length+rfqFiles.length+valid.length>5){setError('A maximum of 5 attachments is allowed per RFQ.');}else setRfqFiles(old=>[...old,...valid]);e.target.value='';}}/>
+                {rfqAttachments.map(file=><div className="staff-row" key={file.path}><a href={file.url||'#'} target="_blank" rel="noreferrer">{file.name}</a><button type="button" className="delete-btn" onClick={()=>{setRfqRemovedAttachments(old=>[...old,file.path]);setRfqAttachments(old=>old.filter(x=>x.path!==file.path));}}>Remove</button></div>)}
+                {rfqFiles.map((file,index)=><div className="staff-row" key={file.name+file.size+index}><span>{file.name} · {(file.size/1024/1024).toFixed(2)} MB (new)</span><button type="button" className="delete-btn" onClick={()=>setRfqFiles(old=>old.filter((_,i)=>i!==index))}>Remove</button></div>)}
+              </div>
               <div className="wide ai-actions"><button className="primary" disabled={rfqBusy==='create'}>{rfqBusy==='create'?'Saving…':editingRfqId?'Save RFQ Changes':'Create Internal RFQ'}</button>{editingRfqId&&<button type="button" className="secondary" onClick={cancelEditPurchaseRfq}>Cancel Edit</button>}</div>
             </form></section>
             <section className="panel"><div className="panel-head"><div><h2>RFQ Register</h2><p className="muted">Supplier emails are sent individually. Record replies and compare quotations below.</p></div><span className="status">{(records.purchase_rfqs||[]).length} RFQs</span></div>
               {(records.purchase_rfqs||[]).length ? [...records.purchase_rfqs].sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')).map(rfq=><article className="panel inquiry-card" key={rfq.id}>
                 <div className="inquiry-title"><div><b>{rfq.reference} · {rfq.product}</b><small>{rfq.quantity} {rfq.unit} · {rfq.destination||'Destination not set'}</small></div><span className="status">{rfq.status}</span></div>
-                {rfq.specification&&<p>{rfq.specification}</p>}<p className="muted">Suppliers: {(rfq.suppliers||[]).map(x=>x.name).join(', ')} · Emails sent: {(rfq.sentTo||[]).length}</p>
+                {rfq.specification&&<p>{rfq.specification}</p>}{(rfq.attachments||[]).length>0&&<p className="muted">Attachments: {(rfq.attachments||[]).map(file=><a key={file.path} href={file.url||'#'} target="_blank" rel="noreferrer"> {file.name} </a>)}</p>}<p className="muted">Suppliers: {(rfq.suppliers||[]).map(x=>x.name).join(', ')} · Emails sent: {(rfq.sentTo||[]).length}</p>
                 <div className="ai-actions">{!(rfq.sentTo||[]).length&&!(rfq.quotations||[]).length&&rfq.status!=='Approved'&&<button className="secondary" disabled={!!rfqBusy} onClick={()=>editPurchaseRfq(rfq)}>Edit RFQ</button>}<button className="delete-btn" disabled={!!rfqBusy} onClick={()=>deletePurchaseRfq(rfq)}><Trash2 size={15}/> Delete RFQ</button></div>
                 <button className="primary" disabled={rfqBusy===rfq.id} onClick={()=>sendPurchaseRfq(rfq)}>Send RFQ individually to suppliers</button>
                 <h3>Quotation comparison</h3>
