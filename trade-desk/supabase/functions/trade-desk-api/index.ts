@@ -296,10 +296,11 @@ Deno.serve(async (req: Request) => {
     if (rfqError || !rfqRow) return fail('Purchase RFQ not found.', 404);
     const rfq = rfqRow.data || {};
     const suppliers = Array.isArray(rfq.suppliers) ? rfq.suppliers : [];
+    const excluded = new Set(Array.isArray(body.excludeSupplierIds) ? body.excludeSupplierIds.map(String) : []);
     const expiresAt = new Date(Date.now() + 30*24*60*60*1000).toISOString();
     const links = [];
     for (const supplier of suppliers) {
-      if (!supplier.email || !supplier.id) continue;
+      if (!supplier.email || !supplier.id || excluded.has(String(supplier.id))) continue;
       const raw = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
       const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
