@@ -24,6 +24,34 @@ const emptyForm = { name: '', country: '', contact: '', email: '', category: '',
 const labels = { suppliers: 'Supplier', buyers: 'Buyer', products: 'Product', payments: 'Payment' };
 const money = (n, currency = 'USD') => new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(n || 0));
 
+function SupplierQuotationPage() {
+  const token = window.location.pathname.split('/').filter(Boolean).pop() || '';
+  const [data, setData] = useState(null);
+  const [draft, setDraft] = useState({ amount:'', unitPrice:'', currency:'USD', deliveryDays:'', validity:'', paymentTerms:'', notes:'' });
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState('');
+  useEffect(() => { let active=true; api.get('/api/supplier-quotation/'+token).then(r=>{if(!active)return;setData(r.data);if(r.data.quote)setDraft(x=>({...x,...r.data.quote}));}).catch(e=>{if(active)setMessage(e.message||'This quotation link is unavailable.');}).finally(()=>{if(active)setBusy(false);}); return ()=>{active=false;}; }, [token]);
+  const submit = async e => { e.preventDefault(); setBusy(true);setMessage('');try{await api.post('/api/supplier-quotation/'+token,draft);setData(x=>({...x,submitted:true,quote:draft}));setMessage('Your quotation has been submitted successfully. Thank you.');}catch(e){setMessage(e.message||'Could not submit quotation.');}finally{setBusy(false);} };
+  if(busy&&!data&&!message)return <main className="login-screen"><section className="panel">Loading supplier quotation…</section></main>;
+  if(!data)return <main className="login-screen"><section className="panel"><h1>Supplier quotation link</h1><p>{message||'This link is unavailable.'}</p></section></main>;
+  const rfq=data.rfq;
+  return <main className="login-screen"><section className="panel" style={{width:'min(760px,94vw)',margin:'32px auto'}}>
+    <p className="eyebrow">K.K. INTERNATIONAL · SUPPLIER RESPONSE</p><h1>Submit your quotation</h1><p className="muted">Hello {data.supplierName}. This private link is for your company only.</p>
+    <div className="quote-box"><h2>{rfq.product}</h2><p><b>RFQ:</b> {rfq.reference}</p><p><b>Quantity:</b> {rfq.quantity} {rfq.unit}</p><p><b>Destination:</b> {rfq.destination||'Not specified'}</p><p><b>Required delivery:</b> {rfq.requiredDate||'Please advise'}</p>{rfq.specification&&<p><b>Specification:</b> {rfq.specification}</p>}{rfq.notes&&<p><b>Buyer notes:</b> {rfq.notes}</p>}</div>
+    {data.submitted&&<p className="notice">A quotation has already been submitted. You may update it before the link expires.</p>}
+    <form className="form-grid" onSubmit={submit}>
+      <label>Total quoted amount<input required type="number" min="0.01" step="any" value={draft.amount} onChange={e=>setDraft(x=>({...x,amount:e.target.value}))}/></label>
+      <label>Currency<select value={draft.currency} onChange={e=>setDraft(x=>({...x,currency:e.target.value}))}>{['USD','EUR','PKR','CNY','MYR','TRY','AED','GBP','BRL'].map(x=><option key={x}>{x}</option>)}</select></label>
+      <label>Unit price<input required type="number" min="0.000001" step="any" value={draft.unitPrice} onChange={e=>setDraft(x=>({...x,unitPrice:e.target.value}))}/></label>
+      <label>Delivery days<input required type="number" min="0" step="1" value={draft.deliveryDays} onChange={e=>setDraft(x=>({...x,deliveryDays:e.target.value}))}/></label>
+      <label>Quotation validity<input required value={draft.validity} onChange={e=>setDraft(x=>({...x,validity:e.target.value}))} placeholder="e.g. 15 days"/></label>
+      <label>Payment terms<input required value={draft.paymentTerms} onChange={e=>setDraft(x=>({...x,paymentTerms:e.target.value}))} placeholder="e.g. 30% advance, balance against documents"/></label>
+      <label className="wide">Additional notes<textarea rows="3" value={draft.notes} onChange={e=>setDraft(x=>({...x,notes:e.target.value}))}/></label>
+      <div className="wide"><button className="primary" disabled={busy}>{busy?'Submitting…':'Submit quotation'}</button></div>
+    </form>{message&&<p className="notice">{message}</p>}<small className="muted">Link expires: {new Date(data.expiresAt).toLocaleString()}</small>
+  </section></main>;
+}
+
 function App() {
   const [user, setUser] = useState(undefined);
   const [role, setRole] = useState('');
@@ -483,16 +511,21 @@ function App() {
     const sent=[...(rfq.sentTo||[])],failed=[];
     const targets=(rfq.suppliers||[]).filter(x=>x.email&&!sent.some(y=>y.supplierId===x.id));
     if(!targets.length){setError('No unsent supplier email addresses are available. Check the supplier records.');return;}
-    if(!window.confirm('Send this RFQ separately to '+targets.length+' supplier(s) using connected Gmail?'))return;
+    if(!window.confirm('Generate private quotation links and email this RFQ separately to '+targets.length+' supplier(s)?'))return;
     setRfqBusy(rfq.id);setError('');
-    for(const supplier of targets){
-      const subject='Request for Quotation - '+rfq.reference+' - '+rfq.product;
-      const body='Dear '+supplier.name+',\\n\\nPlease quote for the following requirement.\\n\\nRFQ: '+rfq.reference+'\\nProduct: '+rfq.product+'\\nSpecification: '+(rfq.specification||'Please advise')+'\\nQuantity: '+rfq.quantity+' '+rfq.unit+'\\nDestination: '+(rfq.destination||'Please advise')+'\\nRequired delivery: '+(rfq.requiredDate||'Please advise')+'\\n\\nPlease include unit price, total price, delivery time, validity, payment terms and product documents.\\n\\nRegards,\\nK.K. International';
-      try{await api.post('/api/email/send',{to:supplier.email,subject,body});sent.push({supplierId:supplier.id,supplierName:supplier.name,email:supplier.email,sentAt:new Date().toISOString()});}
-      catch(e){failed.push(supplier.name+': '+(e?.response?.data?.error||e.message||'Send failed'));}
-      try{await api.put('/api/records/purchase_rfqs/'+encodeURIComponent(rfq.id),{...rfq,sentTo:sent,status:sent.length?'Sent to suppliers':rfq.status});}catch(e){failed.push('Could not save sent status.');}
-    }
-    await loadStaffData();setNotice(sent.length+' supplier email(s) recorded as sent.');if(failed.length)setError(failed.join(' | '));setRfqBusy('');
+    try {
+      const generated=await api.post('/api/purchase-rfqs/'+encodeURIComponent(rfq.id)+'/supplier-links',{baseUrl:window.location.origin});
+      for(const link of generated.data.links){
+        const supplier=(rfq.suppliers||[]).find(x=>String(x.id)===link.supplierId);
+        if(!supplier||sent.some(x=>x.supplierId===link.supplierId))continue;
+        const subject='Request for Quotation - '+rfq.reference+' - '+rfq.product;
+        const body='Dear '+supplier.name+',\\n\\nPlease submit your quotation using your private supplier link below.\\n\\n'+link.url+'\\n\\nRFQ: '+rfq.reference+'\\nProduct: '+rfq.product+'\\nQuantity: '+rfq.quantity+' '+rfq.unit+'\\nDestination: '+(rfq.destination||'Please advise')+'\\n\\nPlease complete all quotation fields through the link. This link is private to your company and expires in 30 days.\\n\\nRegards,\\nK.K. International';
+        try{await api.post('/api/email/send',{to:supplier.email,subject,body});sent.push({supplierId:supplier.id,supplierName:supplier.name,email:supplier.email,sentAt:new Date().toISOString()});}
+        catch(e){failed.push(supplier.name+': '+(e?.response?.data?.error||e.message||'Send failed'));}
+      }
+      await api.put('/api/records/purchase_rfqs/'+encodeURIComponent(rfq.id),{...rfq,sentTo:sent,status:sent.length?'Sent to suppliers':rfq.status});
+      await loadStaffData();setNotice(sent.length+' supplier quotation link email(s) sent.');if(failed.length)setError(failed.join(' | '));
+    } catch(e){setError(e?.response?.data?.error||e.message||'Could not generate supplier links.');} finally{setRfqBusy('');}
   };
   const saveRfqQuote = async (rfq,supplier) => {
     const d=rfqQuotes[rfq.id+':'+supplier.id]||{};
@@ -555,6 +588,7 @@ function App() {
   };
 
 
+  if (window.location.pathname.startsWith('/supplier-quote/')) return <SupplierQuotationPage />;
   if (user === undefined) return <div className="loading-screen">Preparing your secure workspace…</div>;
   if (!user) return (
     <div className="login-screen">
