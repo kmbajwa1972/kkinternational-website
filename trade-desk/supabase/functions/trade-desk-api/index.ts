@@ -127,7 +127,7 @@ Deno.serve(async (req: Request) => {
   const preview = await req.clone().json().catch(() => null);
   const previewPath = String(preview?.path || '');
   const previewMethod = String(preview?.method || 'GET').toUpperCase();
-  const publicMatch = previewPath.match(/^\\/api\\/supplier-quotation\\/([A-Za-z0-9_-]{40,})$/);
+  const publicMatch = previewPath.match(/^\/api\/supplier-quotation\/([A-Za-z0-9_-]{40,})$/);
   if (publicMatch) {
     if (previewMethod !== 'GET' && previewMethod !== 'POST') return fail('Method not allowed.', 405);
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -299,7 +299,7 @@ Deno.serve(async (req: Request) => {
     const links = [];
     for (const supplier of suppliers) {
       if (!supplier.email || !supplier.id) continue;
-      const raw = b64url(crypto.getRandomValues(new Uint8Array(32)));
+      const raw = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
       const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
       const { error: upsertError } = await supabase.from('supplier_rfq_links').upsert({ rfq_record_id: rfqId, supplier_id: String(supplier.id), supplier_name: String(supplier.name || 'Supplier'), supplier_email: String(supplier.email), token_hash: tokenHash, expires_at: expiresAt, submitted_at: null, revoked_at: null, quote: null }, { onConflict: 'rfq_record_id,supplier_id' });
