@@ -65,6 +65,25 @@ function cleanEmailText(value:string){
  return text;
 }
 function plainBody(payload:any){const p=mime(payload,'text/plain');if(p)return cleanEmailText(p);return cleanEmailText(mime(payload,'text/html'));}
+function emailAttachments(payload:any):any[]{
+ const found:any[]=[];
+ const walk=(part:any)=>{
+  if(!part)return;
+  const filename=String(part.filename||'').trim();
+  if(filename && (part.body?.attachmentId || part.body?.data)){
+   found.push({partId:String(part.partId||''),filename,mimeType:String(part.mimeType||'application/octet-stream'),size:Number(part.body?.size||0),attachmentId:part.body?.attachmentId?String(part.body.attachmentId):null});
+  }
+  for(const child of part.parts||[])walk(child);
+ };
+ walk(payload);
+ return found;
+}
+function findMimePart(payload:any,partId:string):any{
+ if(!payload)return null;
+ if(String(payload.partId||'')===partId)return payload;
+ for(const child of payload.parts||[]){const found=findMimePart(child,partId);if(found)return found;}
+ return null;
+}
 async function gmailToken(db:any){
  const {data:c,error}=await db.from('gmail_oauth_connections').select('encrypted_refresh_token,iv').eq('id','owner').maybeSingle();
  if(error)throw error;if(!c)throw new Error('Gmail is not connected. Connect Gmail from Email Centre.');
@@ -225,7 +244,7 @@ Deno.serve(async (req: Request) => {
       const list:any=await gmail(supabase,'messages?'+params.toString());
       const messages=await Promise.all((list.messages||[]).map(async(item:any)=>{
         const m:any=await gmail(supabase,'messages/'+encodeURIComponent(item.id)+'?format=full');const h=m.payload?.headers||[];
-        return {id:m.id,threadId:m.threadId,snippet:m.snippet||'',subject:hdr(h,'Subject')||'(no subject)',from:hdr(h,'From'),to:hdr(h,'To'),date:hdr(h,'Date')||(m.internalDate?new Date(Number(m.internalDate)).toISOString():''),messageId:hdr(h,'Message-ID'),references:hdr(h,'References'),body:plainBody(m.payload),labels:m.labelIds||[],unread:(m.labelIds||[]).includes('UNREAD'),important:(m.labelIds||[]).includes('IMPORTANT')};
+        return {id:m.id,threadId:m.threadId,snippet:m.snippet||'',subject:hdr(h,'Subject')||'(no subject)',from:hdr(h,'From'),to:hdr(h,'To'),date:hdr(h,'Date')||(m.internalDate?new Date(Number(m.internalDate)).toISOString():''),messageId:hdr(h,'Message-ID'),references:hdr(h,'References'),body:plainBody(m.payload),attachmentCount:emailAttachments(m.payload).length,labels:m.labelIds||[],unread:(m.labelIds||[]).includes('UNREAD'),important:(m.labelIds||[]).includes('IMPORTANT')};
       }));
       return json({messages,nextPageToken:list.nextPageToken||null,resultSizeEstimate:list.resultSizeEstimate||0});
     }catch(e){return fail(e instanceof Error?e.message:'Could not load Gmail messages.',502)}
@@ -247,6 +266,25 @@ Deno.serve(async (req: Request) => {
       const {data,error}=await supabase.from('customer_inquiries').insert({source:'gmail',source_gmail_message_id:id,source_gmail_thread_id:String(m.threadId||''),email_subject:hdr(h,'Subject')||'(no subject)',email_date:hdr(h,'Date')||'',sender_email:sender,customer_email:sender,customer_user_id:null,customer_name:from.replace(/<[^>]+>/,'').replace(/"/g,'').trim(),company:String(body.company||'').trim(),product,quantity:String(body.quantity||'').trim(),destination:String(body.destination||'').trim(),message:plainBody(m.payload)||m.snippet||'',status:'New'}).select('*').single();
       if(error)return fail(error.message,400);return json({alreadyConverted:false,inquiry:toInquiry(data)},201);
     }catch(e){return fail(e instanceof Error?e.message:'Email could not be converted.',502)}
+  }
+  if(path.startsWith('/api/email/messages/')&&path.includes('/attachments/')&&method==='GET'){
+    const denied=requireStaff();if(denied)return denied;
+    try{
+      const parts=path.split('/'),id=decodeURIComponent(parts[4]||''),partId=decodeURIComponent(parts[6]||'');
+      if(!/^[A-Za-z0-9_-]+$/.test(id)||!partId||partId.length>200)return fail('Invalid email attachment reference.');
+      const message:any=await gmail(supabase,'messages/'+encodeURIComponent(id)+'?format=full');
+      const part=findMimePart(message.payload,partId);
+      if(!part?.filename)return fail('Attachment not found in this email.',404);
+      let data=String(part.body?.data||'');
+      if(part.body?.attachmentId){
+        const attachment:any=await gmail(supabase,'messages/'+encodeURIComponent(id)+'/attachments/'+encodeURIComponent(String(part.body.attachmentId)));
+        data=String(attachment.data||'');
+      }
+      if(!data)return fail('This attachment has no downloadable content.',404);
+      const size=Number(part.body?.size||0);
+      if(size>20*1024*1024)return fail('This attachment is larger than the 20 MB download limit in Trade Desk. Open it directly in Gmail.',413);
+      return json({filename:String(part.filename).replace(/[\\r\\n]/g,' ').slice(0,200),mimeType:String(part.mimeType||'application/octet-stream'),data});
+    }catch(e){return fail(e instanceof Error?e.message:'Could not download this attachment.',502)}
   }
   if(path.startsWith('/api/email/messages/')&&method==='GET'){
     const denied=requireStaff();if(denied)return denied;
