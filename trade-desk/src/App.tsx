@@ -100,6 +100,7 @@ function App() {
   const [emailQuery, setEmailQuery] = useState('in:inbox');
   const [emailLoading, setEmailLoading] = useState(false);
   const [emailSending, setEmailSending] = useState(false);
+  const [emailAttachmentBusy, setEmailAttachmentBusy] = useState('');
   const [emailInquiryOpen, setEmailInquiryOpen] = useState(false);
   const [emailInquiryDraft, setEmailInquiryDraft] = useState({ company: '', product: '', quantity: '', destination: '' });
 
@@ -207,6 +208,23 @@ function App() {
       }
     } catch (e) { setError(e?.response?.data?.error || e.message || 'Could not open this email.'); }
     finally { setEmailLoading(false); }
+  };
+  const downloadEmailAttachment = async file => {
+    if (!emailSelected || !file?.partId) return;
+    setEmailAttachmentBusy(file.partId); setError('');
+    try {
+      const response = await api.get('/api/email/messages/' + encodeURIComponent(emailSelected.id) + '/attachments/' + encodeURIComponent(file.partId));
+      const encoded = String(response.data.data || '').replace(/-/g, '+').replace(/_/g, '/');
+      const binary = atob(encoded + '='.repeat((4 - encoded.length % 4) % 4));
+      const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+      const blob = new Blob([bytes], { type: response.data.mimeType || file.mimeType || 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = response.data.filename || file.filename || 'attachment';
+      document.body.appendChild(link); link.click(); link.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) { setError(e?.response?.data?.error || e.message || 'Attachment download failed.'); }
+    finally { setEmailAttachmentBusy(''); }
   };
   const sendEmail = async e => {
     e.preventDefault(); setEmailSending(true); setError('');
@@ -771,7 +789,7 @@ function App() {
                 <div className="email-list">
                   {emailLoading ? <div className="empty-state">Loading Gmail messages…</div> : emailMessages.length ? emailMessages.map(item=><button key={item.id} className={'email-row ' + (emailSelected?.id === item.id ? 'active' : '') + (item.unread ? ' unread' : '')} onClick={() => openEmail(item.id)}>
                     <span className="email-row-top"><b>{item.from || 'Unknown sender'}</b><small>{item.date ? new Date(item.date).toLocaleDateString() : ''}</small></span>
-                    <strong>{item.subject}</strong><span>{item.snippet}</span>
+                    <strong>{item.subject}</strong><span>{item.snippet}</span>{item.attachmentCount > 0 && <small className="email-attachment-indicator">📎 {item.attachmentCount} attachment{item.attachmentCount === 1 ? '' : 's'}</small>}
                     {item.important && <small className="email-important">Important</small>}
                   </button>) : <div className="empty-state"><b>No messages found</b><p>Try refreshing or selecting another mailbox.</p></div>}
                   {emailNextPageToken && <div className="email-load-more"><button className="secondary" disabled={emailLoading} onClick={() => loadEmails(emailQuery, true, emailNextPageToken)}>{emailLoading ? "Loading…" : "Load next 5 emails"}</button></div>}
@@ -780,6 +798,7 @@ function App() {
                   {emailSelected ? <>
                     <div className="email-reading-head"><div><h2>{emailSelected.subject}</h2><p className="muted">From: {emailSelected.from}</p><p className="muted">To: {emailSelected.to} · {emailSelected.date}</p></div><button className="secondary" onClick={replyToEmail}><Reply size={14}/> Reply</button></div>
                     <div className="email-body">{emailSelected.body || emailSelected.snippet || 'This message has no plain-text body.'}</div>
+                    {(emailSelected.attachments || []).length > 0 && <section className="email-attachments"><h3>Attachments ({emailSelected.attachments.length})</h3>{emailSelected.attachments.map(file=><div className="email-attachment" key={file.partId}><div><b>📎 {file.filename}</b><small>{file.mimeType} · {file.size ? (file.size < 1024*1024 ? Math.max(1,Math.round(file.size/1024))+' KB' : (file.size/1024/1024).toFixed(1)+' MB') : 'Size unavailable'}</small></div><button type="button" className="secondary" disabled={emailAttachmentBusy===file.partId} onClick={()=>downloadEmailAttachment(file)}>{emailAttachmentBusy===file.partId ? 'Preparing…' : 'Download'}</button></div>)}</section>}
                     {!emailInquiryOpen && !(emailSelected.labels || []).includes('SENT') && <div className="email-actions"><button className="primary" onClick={startEmailInquiry}><FileText size={14}/> Convert to Customer Inquiry</button></div>}
                     {emailInquiryOpen && <form className="email-compose" onSubmit={convertEmailToInquiry}>
                       <div className="email-compose-head"><h2>Convert email to customer inquiry</h2><button type="button" className="secondary" onClick={() => setEmailInquiryOpen(false)}>Cancel</button></div>
