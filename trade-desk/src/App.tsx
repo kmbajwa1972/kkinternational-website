@@ -209,7 +209,7 @@ function App() {
     } catch (e) { setError(e?.response?.data?.error || e.message || 'Could not open this email.'); }
     finally { setEmailLoading(false); }
   };
-  const downloadEmailAttachment = async file => {
+  const openEmailAttachment = async file => {
     if (!emailSelected || !file?.partId) return;
     setEmailAttachmentBusy(file.partId); setError('');
     try {
@@ -219,11 +219,8 @@ function App() {
       const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
       const blob = new Blob([bytes], { type: response.data.mimeType || file.mimeType || 'application/octet-stream' });
       const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url; link.download = response.data.filename || file.filename || 'attachment';
-      document.body.appendChild(link); link.click(); link.remove();
-      URL.revokeObjectURL(url);
-    } catch (e) { setError(e?.response?.data?.error || e.message || 'Attachment download failed.'); }
+      window.location.assign(url);
+    } catch (e) { setError(e?.response?.data?.error || e.message || 'Could not open this attachment.'); }
     finally { setEmailAttachmentBusy(''); }
   };
   const sendEmail = async e => {
@@ -798,7 +795,7 @@ function App() {
                   {emailSelected ? <>
                     <div className="email-reading-head"><div><h2>{emailSelected.subject}</h2><p className="muted">From: {emailSelected.from}</p><p className="muted">To: {emailSelected.to} · {emailSelected.date}</p></div><button className="secondary" onClick={replyToEmail}><Reply size={14}/> Reply</button></div>
                     <div className="email-body">{emailSelected.body || emailSelected.snippet || 'This message has no plain-text body.'}</div>
-                    {(emailSelected.attachments || []).length > 0 && <section className="email-attachments"><h3>Attachments ({emailSelected.attachments.length})</h3>{emailSelected.attachments.map(file=><div className="email-attachment" key={file.partId}><div><b>📎 {file.filename}</b><small>{file.mimeType} · {file.size ? (file.size < 1024*1024 ? Math.max(1,Math.round(file.size/1024))+' KB' : (file.size/1024/1024).toFixed(1)+' MB') : 'Size unavailable'}</small></div><button type="button" className="secondary" disabled={emailAttachmentBusy===file.partId} onClick={()=>downloadEmailAttachment(file)}>{emailAttachmentBusy===file.partId ? 'Preparing…' : 'Download'}</button></div>)}</section>}
+                    {(emailSelected.attachments || []).length > 0 && <section className="email-attachments"><h3>Attachments ({emailSelected.attachments.length})</h3>{emailSelected.attachments.map(file=><div className="email-attachment" key={file.partId}><div><b>📎 {file.filename}</b><small>{file.mimeType} · {file.size ? (file.size < 1024*1024 ? Math.max(1,Math.round(file.size/1024))+' KB' : (file.size/1024/1024).toFixed(1)+' MB') : 'Size unavailable'}</small></div><button type="button" className="secondary" disabled={emailAttachmentBusy===file.partId} onClick={()=>openEmailAttachment(file)}>{emailAttachmentBusy===file.partId ? 'Opening…' : 'Open attachment'}</button></div>)}</section>}
                     {!emailInquiryOpen && !(emailSelected.labels || []).includes('SENT') && <div className="email-actions"><button className="primary" onClick={startEmailInquiry}><FileText size={14}/> Convert to Customer Inquiry</button></div>}
                     {emailInquiryOpen && <form className="email-compose" onSubmit={convertEmailToInquiry}>
                       <div className="email-compose-head"><h2>Convert email to customer inquiry</h2><button type="button" className="secondary" onClick={() => setEmailInquiryOpen(false)}>Cancel</button></div>
