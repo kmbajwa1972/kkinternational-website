@@ -289,7 +289,7 @@ Deno.serve(async (req: Request) => {
   if(path.startsWith('/api/email/messages/')&&method==='GET'){
     const denied=requireStaff();if(denied)return denied;
     try{const id=decodeURIComponent(path.split('/')[4]||''),m:any=await gmail(supabase,'messages/'+encodeURIComponent(id)+'?format=full'),h=m.payload?.headers||[];
-      return json({id:m.id,threadId:m.threadId,snippet:m.snippet||'',subject:hdr(h,'Subject')||'(no subject)',from:hdr(h,'From'),to:hdr(h,'To'),date:hdr(h,'Date'),messageId:hdr(h,'Message-ID'),references:hdr(h,'References'),body:plainBody(m.payload),labels:m.labelIds||[],unread:(m.labelIds||[]).includes('UNREAD'),important:(m.labelIds||[]).includes('IMPORTANT')});
+      return json({id:m.id,threadId:m.threadId,snippet:m.snippet||'',subject:hdr(h,'Subject')||'(no subject)',from:hdr(h,'From'),to:hdr(h,'To'),date:hdr(h,'Date'),messageId:hdr(h,'Message-ID'),references:hdr(h,'References'),body:plainBody(m.payload),attachments:emailAttachments(m.payload),labels:m.labelIds||[],unread:(m.labelIds||[]).includes('UNREAD'),important:(m.labelIds||[]).includes('IMPORTANT')});
     }catch(e){return fail(e instanceof Error?e.message:'Could not open this email.',502)}
   }
   if(path==='/api/email/send'&&method==='POST'){
